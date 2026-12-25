@@ -39,7 +39,8 @@ class Places(unittest.TestCase):
         for text, code, want in [("Munich, Bavaria, Germany", "", "德國"), ("Köln", "", "德國"), ("Remote - Ireland", "", "愛爾蘭"),
                                  ("Belfast, Northern Ireland", "", "英國"), ("London", "", "英國"), ("", "NL", "荷蘭"), ("Abstatt", "de", "德國"),
                                  ("Dublin, OH", "", None), ("Cambridge, MA", "", None), ("London, Ontario", "", None), ("Paris", "fr", None),
-                                 ("Berlin", "us", None), ("Europe", "", None), ("Essential Remote", "", None)]:
+                                 ("Berlin", "us", None), ("Sydney, New South Wales", "", "澳洲"), ("Melbourne VIC, Australia", "", "澳洲"),
+                                 ("Perth", "AU", "澳洲"), ("Perth, Scotland", "", "英國"), ("Melbourne, FL", "", None), ("Europe", "", None), ("Essential Remote", "", None)]:
             with self.subTest(text=text, code=code):
                 self.assertEqual(C.country_of(text, code), want)
 

@@ -81,6 +81,7 @@ CANDIDATE_FACTS = """\
 - 6 years of industry experience (Jan 2021 – present; CONF-i2). Current employer: Delta Electronics (Taiwan); earlier Mirle Automation.
 - English C1 (confirmed). German: not confirmed (treat a German-language requirement as NOT met).
 - Moves to Germany on 2027-01-01 (CONF-i4). Visa: no sponsorship needed for Germany, the Netherlands, Ireland; the United Kingdom requires sponsorship (CONF-i3).
+- Australia is in scope (candidate, 2026-12-25); the visa position there is not confirmed: evidence "unknown", never a blocker (eligibility_gate.py flags it).
 - Lives and works in Taiwan until the move. A job located in Taiwan is in scope (candidate's rule, 2026-11-07) and needs no visa or sponsorship.
 - MaterialCheck: phase 1 in production, used by 200+ NPE and engineers (CONF-an); phases 2–3 not delivered."""
 
@@ -100,7 +101,7 @@ For each job:
    - 5–7: some core must-haves proven, others missing or only adjacent (maybe apply).
    - 3–4: core duty is outside the profile (different stack/domain) or several hard must-haves missing.
    - 1–2: unrelated role, or a hard blocker (sponsorship needed in a country that requires it
-     when the JD says none is offered, location outside DE/NL/IE/UK/Taiwan without remote-from-there).
+     when the JD says none is offered, location outside DE/NL/IE/UK/AU/Taiwan without remote-from-there).
    A critical must-have that is "missing" caps the score at 7. Keyword overlap alone never raises the score. German is judged separately before scoring: do not score it.
    Minimum years > 6 or a title level of Staff/Lead/Principal/Head/Director/VP/Manager → level_excluded=true, score ≤ 4.
 4. type — the job's main work: "AI agent" (LLM agents, agentic workflows, RAG, tool calling, GenAI apps),
@@ -109,7 +110,7 @@ For each job:
 5. reasons: up to 3 short bullets in Traditional Chinese (繁體中文), each naming a concrete match or gap
    (e.g. "LangGraph 採購信件 agent(DT1)直接對應 agent 開發職責", "要求 Kubernetes 生產經驗,履歷沒有"). Keep
    English tool/job names in English.
-6. location: city in English as the JD writes it (e.g. "Berlin", "Munich"), country in Traditional Chinese (德國/荷蘭/英國/愛爾蘭/台灣/其他國家名), mode one of
+6. location: city in English as the JD writes it (e.g. "Berlin", "Munich"), country in Traditional Chinese (德國/荷蘭/英國/愛爾蘭/澳洲/台灣/其他國家名), mode one of
    Hybrid / Remote / On-site / 未註明.
 7. min_years: the minimum years the JD requires (integer) or null if not stated.
 8. company, title: as the JD states them (English, strip "(m/w/d)"); echo the given values when present.
