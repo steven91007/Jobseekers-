@@ -3,15 +3,16 @@
 每天 04:00(台北時間)自動執行。電腦在睡眠時會被喚醒,跑完才讓它再睡:
 
 1. **搜尋**:headless `claude -p "/daily-job-tracker --hours 48 --pipeline"` 找新職缺。
-2. **評分**:Codex 依你的真實經驗評 1–10 分,並分類成 AI agent / ML learning / automation。
-3. **寫入**:新職缺寫進 Sheet「每日職缺」,同時鏡像到 Notion「每日職缺」。
-4. **興趣職缺**:你貼在 Sheet「興趣職缺」的連結會補上 JD、評分與公司,並鏡像到 Notion「興趣職缺」。
-5. **CV 與 Cover letter**:「決定=是」的職缺和興趣職缺會產生 CV 與 Cover letter,各自經過 Codex review。
-6. **Drive 連結**:兩份 PDF 上傳到 Google Drive「CV for referrals/<公司>/」,權限是「知道連結的人可檢視」。
-7. **內推**:用公開網路搜尋找 2–4 位內推候選人,並依你的範本產生兩種訊息。
-8. **紀錄**:建立 Notion「投遞紀錄」列(附 PDF、Drive 連結、內推訊息),再寫進 Sheet「投遞表單」。
-9. **同步**:Sheet 上的「決定 / 處理狀態」有變動時,更新 Notion 鏡像。
-10. **今日摘要**:在 Notion「GERMAN PLAN」下建立當天的子頁。
+2. **德語閘門**:重抓每筆 JD 原文,由 `german_gate.py` 判斷是否需要德語(模型必須逐字引用,程式再驗證)。需要德語的不評分、不寫入 Sheet,只列在今日摘要的「因德語要求排除」。你貼的興趣職缺也一樣:標為「略過」,不產 CV。
+3. **評分**:Codex 依你的真實經驗評 1–10 分,並分類成 AI agent / ML learning / automation。
+4. **寫入**:新職缺寫進 Sheet「每日職缺」,同時鏡像到 Notion「每日職缺」。
+5. **興趣職缺**:你貼在 Sheet「興趣職缺」的連結會補上 JD、評分與公司,並鏡像到 Notion「興趣職缺」。
+6. **CV 與 Cover letter**:「決定=是」的職缺和興趣職缺會產生 CV 與 Cover letter,各自經過 Codex review。
+7. **Drive 連結**:兩份 PDF 上傳到 Google Drive「CV for referrals/<公司>/」,權限是「知道連結的人可檢視」。
+8. **內推**:用公開網路搜尋找 2–4 位內推候選人,並依你的範本產生兩種訊息。
+9. **紀錄**:建立 Notion「投遞紀錄」列(附 PDF、Drive 連結、內推訊息),再寫進 Sheet「投遞表單」。
+10. **同步**:Sheet 上的「決定 / 處理狀態」有變動時,更新 Notion 鏡像。
+11. **今日摘要**:在 Notion「GERMAN PLAN」下建立當天的子頁。
 
 流程**不會投遞,也不會送出內推訊息**。投遞用你自己的工具;表單上的問題在 dashboard 按「表單問答」貼上,Claude 產生可複製的回答(不會填表或送出)。內推訊息由你自己複製、貼上、送出,再按「標記已送出」。
 
@@ -22,6 +23,11 @@
 | `.claude/skills/daily-job-tracker/scripts/apps_script.gs` | 舊 web app,只留 `onEdit` 與一次性遷移用,不需重新部署 |
 | `.claude/skills/daily-job-tracker/scripts/push_to_sheet.py` | Sheet 用戶端,`--setup-pipeline` 等子命令(`--help`) |
 | `.claude/skills/daily-job-tracker/scripts/score_jobs.py` | 評分 + 分類,快取 `data/pipeline/scores.json` |
+| `.claude/skills/daily-job-tracker/scripts/german_gate.py` | 德語閘門(評分前),快取 `data/pipeline/german.json` |
+| `.claude/skills/daily-job-tracker/scripts/jd_guard.py` | JD 完整性閘門:模型讀之前移除隱藏 HTML、隱形字元、對 AI 下指令的句子;也是 /apply 的 CLI |
+| `.claude/skills/daily-job-tracker/scripts/eligibility_gate.py` | 資格閘門:安全許可、國籍限制、英國 sponsorship,附 JD 原句 |
+| `.claude/skills/daily-job-tracker/scripts/freehire.py` | 第二個職缺來源:freehire.me 公開 API(DE/NL/IE/GB 各自查、只取英文張貼、含德文職稱,每天最多 25 筆評分,德國優先;`PIPELINE_FREEHIRE=0` 關閉) |
+| `data/pipeline/jd/<hash>.json` | 每份 JD 存檔(清理後全文、datePosted、validThrough、狀態),`sweep` 步驟用它清掉截止日已過的列 |
 | `.claude/skills/daily-job-tracker/scripts/daily_pipeline.py` | 每日流程本體 |
 | `.claude/skills/daily-job-tracker/scripts/notion_sync.py` | Sheet → Notion 鏡像(每日職缺 / 興趣職缺) |
 | `.claude/skills/daily-job-tracker/scripts/drive_upload.py` | Google Drive 上傳(`--drive-backfill`) |
@@ -143,6 +149,8 @@ python3 -m unittest discover -s tools/pipeline/tests                            
 - **`--force`**:重新搜尋,並重建摘要頁。
 - **`--live` 才連正式 Sheet**:`daily_pipeline.py` 與 `push_to_sheet.py` 的管線子命令沒加 `--live` 會拒絕執行;排程的 `run_daily.sh` 已帶 `--live`。測試一律用 `AI_JOB_TRACKER_SHEET_CONFIG` 指向假伺服器。`--dry-run --live` 只讀正式 Sheet、不寫入,也不呼叫 Notion。dashboard 的 Pipeline 頁要用 `npm run dev:live`(或 `start:live`)啟動才連正式 Sheet。
 - **失敗**:失敗的職缺隔天重試,滿 2 次會把「處理狀態」設為「失敗」。想再試,把它改回「待決定」(興趣職缺改回「待產 CV」)。Notion 投遞紀錄失敗時,CV 不會重產,下次只重試 Notion 這一步。
+- **JD 抓不到時**:興趣職缺一般抓取失敗後,`browser_jd.py` 會在你的 Windows Chrome 開新分頁,用 UI Automation 只讀該分頁文字,讀完關掉自己開的分頁(電腦鎖定時也可以,不截圖、不按鍵)。讀到的 JD 存在 `data/pipeline/browser_jd/`,CV 步驟直接用。不用於 LinkedIn,也不用於每日搜尋的大量職缺。`PIPELINE_BROWSER_JD=0` 可關閉。
+- **台灣職缺**:除了英文 CV,另外產一份繁體中文 CV(`03_cv_zh.md` → `CV_*_ZH.pdf`),上傳 Drive 並附在 Notion 投遞紀錄(「CV 中文 Drive」)。`zh_cv_check.py` 會逐行比對數字與連結。
 - **低分興趣職缺**:你貼的連結即使評分 ≤ 4 也照樣產 CV,摘要會在「⚠️ 低分興趣職缺」列出分數與理由。
 - **需要你核准的步驟**:headless 時不會問問題。library 新 lead、`sot-leads` 寫入、新 CONF 都不會做,改列在摘要的「待你核准」。
 

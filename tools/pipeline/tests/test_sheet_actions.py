@@ -121,6 +121,24 @@ class SheetActions(unittest.TestCase):
         bad = self.fake.call("interest_update", rows=[{"url": "https://jobs.example.com/i-1", "state": "待決定"}])
         self.assertEqual(len(bad["rejected"]), 1)
 
+    def test_relink_repairs_stale_submission_links(self):
+        rows = [{"company": c, "title": "AI Engineer", "url": f"https://jobs.example.com/{c}", "date": "2026-11-01"} for c in "ABC"]
+        self.fake.call("pipeline_append", rows=rows)
+        placed = {a["url"]: a["row"] for a in self.fake.call("submissions_append", rows=rows[:2])["added"]}
+        self.fake.call("pipeline_update", rows=[{"url": rows[0]["url"], "submission_row": 99},   # stale: row moved
+                                                {"url": rows[2]["url"], "submission_row": 7}])   # stale: row deleted
+        res = self.fake.call("submissions_relink")
+        self.assertEqual({c["company"] for c in res["changed"]}, {"A", "B", "C"})
+        got = {r["company"]: r["submission_row"] for r in self.fake.call("pipeline_list", all=True)["rows"]}
+        self.assertEqual(got, {"A": f"第 {placed[rows[0]['url']]} 列", "B": f"第 {placed[rows[1]['url']]} 列", "C": ""})
+        self.assertEqual(self.fake.call("submissions_relink")["changed"], [])  # nothing left to do
+
+    def test_relink_matches_company_and_title_when_the_urls_differ(self):
+        self.fake.call("pipeline_append", rows=[{"company": "Ixopay", "title": "Sr. AI Engineer", "url": "https://board.example.com/1", "date": "2026-11-01"}])
+        row = self.fake.call("submissions_append", rows=[{"company": "Ixopay", "title": "Sr. AI Engineer", "url": "https://jobs.example.com/ixo", "date": "2026-11-01"}])["added"][0]["row"]
+        self.fake.call("submissions_relink")
+        self.assertEqual(self.fake.call("pipeline_list", all=True)["rows"][0]["submission_row"], f"第 {row} 列")
+
     def test_submissions_follow_tracker_layout(self):
         url = "https://jobs.example.com/sub-1"
         out = json.loads(self.push("--submissions-append", rows=[{

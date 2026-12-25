@@ -123,22 +123,29 @@ class Drive:
         return link
 
 
-def upload_application(company, cv_pdf=None, cover_letter_pdf=None, drive=None):
-    """→ {"cv": link|None, "cover_letter": link|None}; paths are repo-relative or absolute."""
+def upload_application(company, cv_pdf=None, cover_letter_pdf=None, drive=None, cv_zh_pdf=None, before_letter=None):
+    """→ {"cv": link|None, "cover_letter": link|None[, "cv_zh": link|None]}; paths are repo-relative or absolute.
+
+    CVs go up first; `before_letter(links)` (optional) runs before the letter upload, e.g. to put the CV links
+    into a Taiwan letter (cover-letter `build_letter.sh links`)."""
     drive = drive or Drive()
-    out = {}
-    for k, p in (("cv", cv_pdf), ("cover_letter", cover_letter_pdf)):
-        out[k] = drive.upload(company, REPO / p) if p and (REPO / p).exists() else None
+    out = {"cv": drive.upload(company, REPO / cv_pdf) if cv_pdf and (REPO / cv_pdf).exists() else None}
+    if cv_zh_pdf and (REPO / cv_zh_pdf).exists():
+        out["cv_zh"] = drive.upload(company, REPO / cv_zh_pdf)
+    if before_letter:
+        before_letter(out)
+    out["cover_letter"] = drive.upload(company, REPO / cover_letter_pdf) \
+        if cover_letter_pdf and (REPO / cover_letter_pdf).exists() else None
     return out
 
 
 def backfill_plan(repo=REPO):
     """Existing tailored PDFs per company: v3_cards CV + the newest cover letter (a *_v2 dir wins)."""
     plan = {}
-    for pdf in sorted(repo.glob("cv/applications/*/v3_cards/CV_*.pdf")):
+    for pdf in sorted([*repo.glob("cv/applications/*/v3_cards/CV_*.pdf"), *repo.glob("cv/applications/*/*/v3_cards/CV_*.pdf")]):
         co = pdf.stem.rsplit("_", 1)[-1]
         plan.setdefault(co, {})["cv"] = str(pdf.relative_to(repo))
-    letters = sorted(repo.glob("cv/cover_letters/*/CoverLetter_*.pdf"), key=lambda p: (p.parent.name.endswith("_v2"), p.parent.name))
+    letters = sorted([*repo.glob("cv/cover_letters/*/CoverLetter_*.pdf"), *repo.glob("cv/cover_letters/*/*/CoverLetter_*.pdf")], key=lambda p: (p.parent.name.endswith("_v2"), p.parent.name))
     for pdf in letters:  # later entries (v2, newer dates) overwrite earlier ones
         co = pdf.stem.rsplit("_", 1)[-1]
         plan.setdefault(co, {})["cover_letter"] = str(pdf.relative_to(repo))

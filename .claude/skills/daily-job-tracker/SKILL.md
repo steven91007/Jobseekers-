@@ -44,6 +44,21 @@ argument-hint: "[--hours 48] [--countries DE,NL,IE,UK] [--pipeline]"
 
 被年資或職級條件排除的職缺不寫入追蹤器,在摘要的「略過」中列出(公司、職稱、原因)。
 
+### 語言排除(特別審核,使用者 2026-11-06 指定)
+候選人德語未確認。**只要職缺需要德語就不收**,不論流利或基礎程度。務必讀 JD 原文的那一句,不能憑摘要或職稱判斷:
+- **不收**:`Fluent in German and English`、`Fluent German`、`Verhandlungssicheres Deutsch`、`sehr gute Deutschkenntnisse`、`Deutsch in Wort und Schrift`、`German C1/B2`、`Native-level German`,以及整份 JD 以德文撰寫、又沒說英文即可。
+- **可收**:`German is a plus`、`nice to have`、`von Vorteil`、`wünschenswert`、`not required`,或列在 Nice to have 標題下。「a plus」只對它所在的那一句有效:前一條寫 `is a plus`,下一條的 `Fluent in German and English` 仍是硬性要求。
+- **與語言無關**:`based in Germany`、`German company`、`Deutschlandticket`、語言補助、同頁其他職缺的文字。
+- WebFetch 回傳的是摘要,可能改寫語言要求(BeNeering 的原文被摘成 `is a plus`)。開職缺頁時要它**逐字引用所有提到德語或語言能力的句子,並附上所屬標題**,並把這些句子原封不動放進 `jd`。
+
+`score_jobs.py` 評分前會再用 `german_gate.py` 讀 JD 原文(JSON-LD JobPosting 優先)獨立審核一次:判定需要德語的回傳 `excluded: "german"`,不評分、不寫 Sheet,列入摘要的「因德語要求排除」;興趣職缺同樣擋下,標為「略過」且不產 CV。模型與規則不一致時標「⚠️ 德語要求待確認」(分數 ≤ 4);只讀到摘要時標「⚠️ 語言要求未核對 JD 原文」。
+
+模型讀 JD 之前還有三道程式關卡(2026-11-09,借鏡 ai-job-search):
+
+- `jd_guard.py` 移除隱藏 HTML、看不見的字元、Unicode tag 字元和「對 AI 下指令」的句子。有疑慮時評分理由加「⚠️ JD 含隱藏或疑似對 AI 下指令的內容」,請你自己看原文。藏在隱藏區塊裡的德語要求仍交給德語閘門判斷。
+- 職缺頁自己說已關閉時,一律不評分:HTTP 410、轉址到列表頁、頁面寫著 no longer available,或 JSON-LD 的 validThrough 已過。搜尋到的不寫入 Sheet,重評分的列標「略過」,摘要列在「職缺已關閉」。每份 JD 連同 datePosted / validThrough 存進 `data/pipeline/jd/`。`sweep` 步驟不連網,把截止日已過的未決定列標成略過。產 CV 前會再抓一次頁面,已關閉就不產。刊登超過 30 天的加「⚠️ 刊登於…」提醒,只提醒不排除。
+- `eligibility_gate.py` 逐字引用 JD 的句子,判斷資格限制:要求安全許可(SC/DV/Ü2…)、限特定國籍或永久居民,或英國職缺不提供 sponsorship,都標「⛔ 資格不符」(分數 ≤ 3,仍寫入 Sheet)。英國職缺沒提 sponsorship 的,加「⚠️ 英國職缺未提簽證贊助,投遞前要確認」。
+
 ---
 
 ## 2. 搜尋(WebSearch + WebFetch)
@@ -57,6 +72,12 @@ argument-hint: "[--hours 48] [--countries DE,NL,IE,UK] [--pipeline]"
   - `agentic platform engineer Netherlands`
   - `python backend ERP integration Ireland`
   - `python automation CI/CD engineer UK`
+- **德國另加 2–3 組德文職稱查詢**(2026-11-09):很多德國職缺標題是德文,內文卻寫 English-speaking team。只用英文關鍵字會漏掉,例如:
+  - `KI-Ingenieur (m/w/d) Python English`
+  - `Softwareentwickler KI Machine Learning (m/w/d) Berlin`
+  - `Python-Entwickler Backend (m/w/d) München englischsprachig`
+  德文標題本身不代表要德語。照第 1 節「語言排除」讀 JD 原文:要求德語的放 `skipped`,說英文即可的放 `jobs`。`german_gate.py` 還會再審一次。
+- `daily_pipeline.py` 搜尋後另外查 freehire.me 公開 API(`freehire.py`,不花模型費用),國家是 DE/NL/IE/GB,只取英文張貼,德文職稱也會查。每天最多 25 筆送評分,德國優先。這部分不必由你搜尋。
 - 來源可包含:LinkedIn、Indeed、Glassdoor、StepStone(德國)、Welcome to the Jungle、Otta、Wellfound、WeAreDevelopers、Built In London / Dublin、Arbeitnow、公司官網招募頁。
 - 用 **WebFetch** 打開職缺頁確認細節。
 
@@ -105,7 +126,7 @@ argument-hint: "[--hours 48] [--countries DE,NL,IE,UK] [--pipeline]"
 
 1. 把新職缺存成 JSON 陣列到 scratchpad,每筆:`company`、`title`、`url`、`city`、`country`(德國/荷蘭/英國/愛爾蘭)、`mode`(Hybrid/Remote/On-site/未註明)、`jd`(WebFetch 讀到的職責 + 要求原文,≤ 3000 字)。
 2. 評分:`python3 -I .claude/skills/daily-job-tracker/scripts/score_jobs.py <rows.json> --out <scored.json>`(Codex 依真實經驗評 1–10 分並分類 AI agent / ML learning / automation;以 URL 快取)。
-3. 寫入:把每筆的 `type`、`score`、`reasons` 併回 rows,執行 `python3 -I .claude/skills/daily-job-tracker/scripts/push_to_sheet.py --live --pipeline-append <rows.json>`(`--live` = 正式 Sheet;沒加會拒絕)。Sheet 端以連結(與公司+職稱)對**所有分頁**去重、只新增列;`決定` 預設「未確認」、`處理狀態` 預設「待決定」,使用者在 Sheet 改的欄位不會被覆蓋。
+3. 寫入:帶 `excluded` 的列(需要德語)**不要寫入**,在摘要列出 JD 引文。其餘把每筆的 `type`、`score`、`reasons` 併回 rows,執行 `python3 -I .claude/skills/daily-job-tracker/scripts/push_to_sheet.py --live --pipeline-append <rows.json>`(`--live` = 正式 Sheet;沒加會拒絕)。Sheet 端以連結(與公司+職稱)對**所有分頁**去重、只新增列;`決定` 預設「未確認」、`處理狀態` 預設「待決定」,使用者在 Sheet 改的欄位不會被覆蓋。
 4. Google 登入失效或呼叫失敗時(`push_to_sheet.py` 會印出原因,例如「請執行 google_auth.py --auth」):不要中斷今日流程,在摘要中註明「Google Sheet 未同步」與錯誤訊息。
 5. 摘要中附上 Sheet 連結(`sheet.json` 的 `sheet_url`)。
 

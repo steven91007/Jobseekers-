@@ -8,6 +8,7 @@ Sheet's Notion column.
 """
 import hashlib
 import json
+import re
 from pathlib import Path
 
 NOTION = "mcp__plugin_Notion_notion__notion"
@@ -22,6 +23,11 @@ TYPES = {"AI agent", "ML learning", "automation"}
 MODES = {"Hybrid", "Remote", "On-site", "未註明"}
 
 
+ISO_DATE = re.compile(r"\d{4}-\d\d-\d\d$")
+# an update that can never succeed: the linked page is gone or is not a page of this database → create a new one
+DEAD_PAGE = re.compile(r"trash|archiv|deleted|not found|does not exist|different data ?source|different database", re.I)
+
+
 def url_key(u):
     from score_jobs import url_key as k
     return k(u)
@@ -31,7 +37,8 @@ def properties(tab, r, application_url=""):
     p = {"公司": r.get("company") or r.get("url"), "職位": r.get("title", ""), "連結": r.get("url"),
          "城市": r.get("city", ""), "評分理由": r.get("reasons", ""), "備註": r.get("note", ""),
          "處理狀態": r.get("state", ""), "投遞紀錄": application_url}
-    p["date:日期:start"] = r.get("date") or ""
+    d = str(r.get("date") or "").strip()
+    p["date:日期:start"] = d if ISO_DATE.match(d) else ""   # a mistyped Sheet date ("11/052") must not block the row
     p["類型"] = r.get("type") if r.get("type") in TYPES else ""
     p["國家"] = r.get("country") if r.get("country") in COUNTRIES else ""
     p["工作型態"] = r.get("mode") if r.get("mode") in MODES else ""
@@ -72,9 +79,10 @@ def prompt(tab, ops):
   properties exactly as given).
 - op "update": set exactly the given properties on page_url with notion-update-page (update_properties).
   Empty strings and null explicitly clear the corresponding property; do not omit them.
+If a row cannot be written, do not work around it: report it with "ok": false and the reason in "error".
 Do not touch any other page and do not add page content. Rows (JSON):
 {json.dumps(items, ensure_ascii=False)}
-End with ONE fenced ```json block: {{"results": [{{"key": "<key>", "page_url": "<url of the created/updated page>", "ok": true}}]}}"""
+End with ONE fenced ```json block: {{"results": [{{"key": "<key>", "page_url": "<url of the created/updated page>", "ok": true, "error": ""}}]}}"""
 
 
 def load_state(path):
@@ -111,20 +119,27 @@ def sync(sheet, run_claude, state_path, log, dry_run=False, tabs=tuple(TABS)):
         if dry_run:
             log(f"notion: dry-run,{tab} 有 {len(ops)} 筆待同步(未呼叫 Claude)")
             continue
-        for b in range(0, len(ops), BATCH):
-            chunk = ops[b:b + BATCH]
+        queue, n = list(ops), 0
+        while queue:   # the queue may grow: dead pages are queued again as creates
+            chunk, queue, n = queue[:BATCH], queue[BATCH:], n + 1
             try:
-                got, c = run_claude(prompt(tab, chunk), TOOLS, f"notion_sync_{'daily' if tab == '每日職缺' else 'interest'}_{b // BATCH + 1}")
+                got, c = run_claude(prompt(tab, chunk), TOOLS, f"notion_sync_{'daily' if tab == '每日職缺' else 'interest'}_{n}")
                 cost += c
             except Exception as e:
                 log(f"notion: {tab} 同步失敗: {e}")
                 stats["failed"] += len(chunk)
                 continue
             res = {str(x.get("key")): x for x in got.get("results", []) if x.get("ok", True) and x.get("page_url")}
+            errors = {str(x.get("key")): str(x.get("error") or "") for x in got.get("results", []) if not x.get("ok", True)}
             back = []
             for o in chunk:
                 hit = res.get(o["key"])
                 if not hit:
+                    if o["op"] == "update" and DEAD_PAGE.search(str(errors.get(o["key"], ""))):
+                        log(f"notion: {tab} {o['key']} 連到的頁面已失效({errors[o['key']][:60]}),改為新建")
+                        state[tab].pop(o["key"], None)
+                        queue.append({k: v for k, v in o.items() if k != "page"} | {"op": "create"})
+                        continue
                     stats["failed"] += 1
                     continue
                 state[tab][o["key"]] = {"page": hit["page_url"], "fp": o["fp"]}

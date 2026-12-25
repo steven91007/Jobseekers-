@@ -24,6 +24,16 @@ CONF_DIR = Path(os.environ.get("AI_JOB_TRACKER_CONF_DIR") or Path.home() / ".con
 CLIENT_SECRETS = [CONF_DIR / "google_client_secret.json", CONF_DIR / "drive_client_secret.json"]
 TOKEN = CONF_DIR / "google_token.json"
 SCOPES = ["https://www.googleapis.com/auth/drive.file", "https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.readonly"]
+# Optional: only the morning run's "label application mail" step needs it. It is requested at --auth and then used
+# only when the cached token already carries it, so a token from before 2026-11-05 keeps refreshing unchanged.
+GMAIL_MODIFY = "https://www.googleapis.com/auth/gmail.modify"
+
+
+def granted_scopes():
+    try:
+        return json.loads(TOKEN.read_text(encoding="utf-8")).get("scopes") or []
+    except (FileNotFoundError, ValueError):
+        return []
 
 
 class AuthError(RuntimeError):
@@ -48,14 +58,15 @@ def _to_json(creds):
     return json.dumps({
         "token": creds.token, "refresh_token": creds.refresh_token, "token_uri": creds.token_uri,
         "client_id": creds.client_id, "client_secret": creds.client_secret,
-        "scopes": list(creds.scopes or SCOPES), "expiry": expiry.isoformat() + "Z" if expiry else None,
+        "scopes": list(creds.scopes or SCOPES),   # what was requested = what the token carries "expiry": expiry.isoformat() + "Z" if expiry else None,
     })
 
 
 def credentials(interactive=False):
     Credentials, Request, _, RefreshError = _libs()
-    creds = Credentials.from_authorized_user_file(str(TOKEN), SCOPES) if TOKEN.exists() else None
-    if creds and creds.valid and set(SCOPES) <= set(creds.scopes or SCOPES):
+    scopes = SCOPES + [GMAIL_MODIFY] if interactive or GMAIL_MODIFY in granted_scopes() else SCOPES
+    creds = Credentials.from_authorized_user_file(str(TOKEN), scopes) if TOKEN.exists() else None
+    if creds and creds.valid and set(scopes) <= set(creds.scopes or scopes):
         return creds
     if creds and creds.refresh_token and not interactive:
         try:
@@ -68,7 +79,7 @@ def credentials(interactive=False):
         secret = next((p for p in CLIENT_SECRETS if p.exists()), None)
         if not secret:
             raise AuthError(f"找不到 OAuth client:{CLIENT_SECRETS[0]}(見 tools/pipeline/README.md)")
-        flow = InstalledAppFlow.from_client_secrets_file(str(secret), SCOPES)
+        flow = InstalledAppFlow.from_client_secrets_file(str(secret), scopes)
         # local-server flow: WSL forwards localhost, so the redirect from Windows Chrome reaches this process
         creds = flow.run_local_server(port=0, open_browser=False, access_type="offline", prompt="consent",
                                       authorization_prompt_message="請在 Windows 的瀏覽器開啟這個網址並允許:\n{url}\n")
@@ -124,7 +135,7 @@ def main():
     try:
         if a.auth:
             credentials(interactive=True)
-            print(f"已授權(Drive + Sheets),token 存在 {TOKEN}")
+            print(f"已授權(Drive + Sheets + Gmail 讀取/標籤 + Calendar 讀取),token 存在 {TOKEN}")
         elif a.check:
             credentials()
             print("Google 授權有效")

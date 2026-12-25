@@ -11,6 +11,7 @@ from fakesheet import SCRIPTS
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
+import german_gate  # noqa: E402
 import score_jobs as sj  # noqa: E402
 
 JD = (HERE / "fixtures" / "jd_agent_engineer.txt").read_text(encoding="utf-8")
@@ -35,10 +36,57 @@ class ScoreJobs(unittest.TestCase):
         return [json.loads(x) for x in self.log.read_text().splitlines()] if self.log.exists() else []
 
     def run_(self, rows, **kw):
-        return sj.score_jobs(rows, cache_path=self.cache, fetch=lambda u: None, log=lambda m: None, **kw)
+        kw.setdefault("fetch", lambda u: None)
+        return sj.score_jobs(rows, cache_path=self.cache, german_cache=Path(self.tmp.name) / "german.json",
+                             log=lambda m: None, **kw)
+
+    def test_original_jd_beats_a_distorted_summary(self):
+        # BeNeering, 2026-11-05: the summary said "is a plus", the page says otherwise.
+        original = "Who You Are\nExperience with transformers is a plus\nFluent in German and English\n" + JD
+        row = {"company": "B", "title": "AI Solutions Architect", "url": "https://jobs.example.com/b",
+               "jd": "Fluent in German is a plus"}
+        r = self.run_([row], fetch=lambda u: original, exclude_german=True)[0]
+        self.assertEqual((r["excluded"], r["german"]["verdict"], r["german"]["source"]), ("german", "required", "original"))
+        self.assertEqual(r["german"]["quote"], "Fluent in German and English")
+        self.assertEqual(self.calls(), [])  # excluded before scoring
+
+    def test_picked_job_is_scored_and_capped(self):
+        row = {"title": "AI Engineer", "url": "https://jobs.example.com/p", "jd": JD + "\nFluent in German and English"}
+        r = self.run_([row])[0]
+        self.assertEqual((r["score"], r["german_required"]), (3, True))
+
+    def test_model_saying_plus_on_a_plain_demand_is_flagged(self):
+        original = "Who You Are\nExperience with transformers is a plus\nFluent in German and English\n" + JD.replace("German", "Dutch")
+        with mock.patch.dict(os.environ, {"FAKE_GATE_VERDICT": "preferred"}):
+            r = self.run_([{"title": "AI Engineer", "url": "https://jobs.example.com/m"}], fetch=lambda u: original, exclude_german=True)[0]
+        self.assertEqual((r["german"]["verdict"], r["score"]), ("unclear", 4))
+        self.assertIn("德語要求待確認", r["reasons"][-1])
+
+    def test_taiwan_is_an_accepted_location(self):
+        self.assertIn("DE/NL/IE/UK/Taiwan", sj.RUBRIC)
+        self.assertIn("A job located in Taiwan is in scope", sj.CANDIDATE_FACTS)
+
+    def test_summary_only_is_flagged(self):
+        r = self.run_([{"title": "AI Engineer", "url": "https://jobs.example.com/s", "jd": JD}])[0]
+        self.assertEqual(r["german"]["source"], "summary")
+        self.assertIn("未核對 JD 原文", r["reasons"][-1])
+
+    def test_failed_gate_falls_back_to_the_rules(self):
+        original = "Requirements\nFluent in German and English\n" + JD
+        with mock.patch.dict(os.environ, {"FAKE_CODEX_FAIL": "1"}):
+            r = self.run_([{"title": "AI Engineer", "url": "https://jobs.example.com/x"}], fetch=lambda u: original, exclude_german=True)[0]
+        self.assertEqual(r.get("excluded"), "german")
+
+    def test_jsonld_posting_is_preferred_over_page_chrome(self):
+        desc = "<p>Build agents.</p><ul><li>Fluent in German and English</li></ul>" + "<p>Long description.</p>" * 30
+        raw = ('<html><head><script type="application/ld+json">' + json.dumps({"@type": "JobPosting", "description": desc})
+               + "</script></head><body>Financial Analyst - German language skills essential</body></html>")
+        text = sj.posting_text(raw)
+        self.assertIn("Fluent in German and English", text)
+        self.assertNotIn("Financial Analyst", text)
 
     def test_fixture_jd_scores_and_caches(self):
-        rows = [{"company": "Fixture Labs", "title": "AI Agent Engineer", "url": "https://jobs.fixture.example/agent?utm=1", "jd": JD}]
+        rows = [{"company": "Fixture Labs", "title": "AI Agent Engineer", "url": "https://jobs.fixture.example/agent?utm=1", "jd": JD, "jd_source": "original"}]
         r = self.run_(rows)[0]
         self.assertEqual((r["type"], r["score"], r["band"], r["location"]["mode"], r["min_years"]), ("AI agent", 9, "apply", "Hybrid", 4))
         self.assertEqual(len(r["reasons"]), 2)
@@ -53,12 +101,15 @@ class ScoreJobs(unittest.TestCase):
     def test_batches_of_five_and_caps(self):
         titles = ["AI Engineer", "Staff AI Engineer", "KI Entwickler Deutsch", "Computer Vision Engineer", "Skip me",
                   "Agent Dev", "Backend"]
-        rows = [{"company": f"C{i}", "title": t, "url": f"https://jobs.example.com/{i}", "jd": JD} for i, t in enumerate(titles)]
+        rows = [{"company": f"C{i}", "title": t, "url": f"https://jobs.example.com/{i}", "jd_source": "original",
+                 "jd": JD + ("\nVerhandlungssicheres Deutsch und fließendes Englisch" if "Deutsch" in t else "")}
+                for i, t in enumerate(titles)]
         res = self.run_(rows)
         self.assertEqual([c["n_jobs"] for c in self.calls()], [5, 2])
         self.assertEqual(res[1]["score"], 4)
         self.assertIn("職級或年資超出條件", res[1]["reasons"][-1])
-        self.assertEqual((res[2]["score"], res[2]["reasons"][-1]), (3, "要求德語"))
+        self.assertEqual(res[2]["score"], 3)
+        self.assertIn("Verhandlungssicheres Deutsch", res[2]["reasons"][-1])
         self.assertEqual((res[3]["type"], res[3]["band"], res[3]["location"]["country"]), ("ML learning", "maybe", "荷蘭"))
         self.assertIn("評分失敗", res[4]["error"])
         self.assertNotIn(sj.url_key(rows[4]["url"]), json.loads(self.cache.read_text()))
@@ -95,3 +146,51 @@ class ScoreJobs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_truncated_jsonld_falls_back_to_the_page(self):
+        raw = ('<html><head><script type="application/ld+json">' + json.dumps({"@type": "JobPosting", "description": "x" * 500})
+               + "</script></head><body><p>" + "Full posting text. " * 60 + "</p></body></html>")
+        self.assertIn("Full posting text", sj.posting_text(raw))
+
+    def test_stub_page_does_not_replace_the_summary(self):
+        r = self.run_([{"title": "AI Engineer", "url": "https://jobs.example.com/t", "jd": JD}], fetch=lambda u: "stub")[0]
+        self.assertEqual(r["german"]["source"], "summary")
+
+
+class GermanRules(unittest.TestCase):
+    """german_gate rules on sentences from real postings seen in 每日職缺 (2026-11)."""
+    REQUIRED = ["Fluent in German and English", "✔ Fluent German and English",
+                "Verhandlungssicheres Deutsch und fließendes Englisch in Wort und Schrift",
+                "Sehr gute Deutschkenntnisse", "Native-level German", "German C1 is required"]
+    OPTIONAL = ["You speak fluent English; German is a plus.", "Fluency in English is required, fluency in German is a big plus",
+                "Fluent English (written and spoken), as our team works internationally (German is a plus, but not required)",
+                "Fluent English. German is a plus, as most of our customers are in the DACH region.",
+                "You are fluent in English. German is a strong plus, as many of our customer conversations are in German.",
+                "Invest in your growth with an annual learning & development budget, German language learning budget.",
+                "As a German software company and certified SAP partner we have strong roots.",
+                "Public transport ticket: Commute with ease using a fully financed Deutschlandticket",
+                "Experience with transformers and finetuning of language models is a plus"]
+
+    def test_hard_lines(self):
+        for s in self.REQUIRED:
+            self.assertTrue(german_gate.hard_lines(s), s)
+        for s in self.OPTIONAL:
+            self.assertFalse([h for h in german_gate.hard_lines(s) if "German" in h and "plus" not in h], s)
+
+    def test_nice_heading_makes_a_demand_optional_only_under_that_heading(self):
+        nice = "Requirements\nPython\nNice to have\nFluent German\n"
+        res = {"verdict": "preferred", "quote": "Fluent German", "why": "x"}
+        self.assertEqual(german_gate.judge(nice, res, "original")["verdict"], "preferred")
+        plain = "Who You Are\nFinetuning is a plus\nFluent German\n"
+        self.assertEqual(german_gate.judge(plain, res, "original")["verdict"], "unclear")
+
+    def test_german_posting_is_required_unless_english_is_enough(self):
+        posting = "Du baust die Plattform und du arbeitest mit dem Team an einer neuen Lösung für die Kunden. " * 8
+        none = {"verdict": "none", "quote": "", "why": "x"}
+        self.assertEqual(german_gate.judge(posting, none, "original")["verdict"], "required")
+        ok = posting + "\nUnsere Arbeitssprache ist Englisch"
+        self.assertEqual(german_gate.judge(ok, {**none, "quote": "Unsere Arbeitssprache ist Englisch"}, "original")["verdict"], "none")
+
+    def test_required_quote_must_exist_in_the_jd(self):
+        res = {"verdict": "required", "quote": "German required", "why": "x"}
+        self.assertEqual(german_gate.judge("Python and Docker.", res, "original")["verdict"], "unclear")
