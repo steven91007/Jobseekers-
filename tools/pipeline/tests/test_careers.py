@@ -174,6 +174,35 @@ class Discover(unittest.TestCase):
             self.assertEqual(C.load_companies(path), edited["companies"])
 
 
+class Freehire(unittest.TestCase):
+    """2026-11-27: the API began to leave `url` empty and every job was dropped."""
+    def job(self, source, external_id, **extra):
+        return {"title": "AI Engineer", "company": "Acme", "source": source, "external_id": external_id, "url": "", "countries": ["de"],
+                "public_slug": "ai-engineer-acme", "description": JD, "posted_at": TODAY, **extra}
+
+    def test_the_link_is_built_from_the_id(self):
+        for source, ident, want in [
+                ("ashby", "acme:1-2", "https://jobs.ashbyhq.com/acme/1-2"), ("greenhouse", "acme:7", "https://job-boards.greenhouse.io/acme/jobs/7"),
+                ("personio", "acme:9", "https://acme.jobs.personio.com/job/9"), ("linkedin", "450", "https://www.linkedin.com/jobs/view/450"),
+                ("workday", "a.wd3.myworkdayjobs.com/Site:/job/x/AI_1", "https://a.wd3.myworkdayjobs.com/Site/job/x/AI_1"),
+                ("indeed", "abc", "https://freehire.me/jobs/ai-engineer-acme"), ("recruitee", "acme:3", "https://freehire.me/jobs/ai-engineer-acme")]:
+            with self.subTest(source=source):
+                self.assertEqual(C.freehire.to_job(self.job(source, ident))["url"], want)
+        self.assertIsNone(C.freehire.to_job(self.job("whatjobs-uk", "1")))
+        for title in ("Finance Operations (Receivables Agent)", "Voice Artist - AI Trainer", "Working Student – Industrial AI", "Backend Java Developer"):
+            self.assertIsNone(C.freehire.to_job(self.job("ashby", "acme:1", title=title)), title)
+        self.assertIsNone(C.freehire.to_job({**self.job("", ""), "public_slug": ""}))
+
+    def test_boards_extend_the_company_list(self):
+        rows = [self.job("ashby", "voize:1", company="voize"), self.job("personio", "hades:2"), self.job("linkedin", "3"),
+                self.job("workday", "z.wd3.myworkdayjobs.com/Ext:/job/1"), self.job("ashby", "chef:1", title="Chef")]
+        got = C.freehire.boards(getter=lambda p: {"data": rows})
+        self.assertEqual(set(got), {("ashby", "voize"), ("personio", "hades.jobs.personio.com"), ("workday", "z.wd3/Ext")})
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(len(C.discover(Path(t) / "careers.json", Path(t), got)), 3)
+            self.assertEqual(C.discover(Path(t) / "careers.json", Path(t), got), [])
+
+
 class PipelineOrder(unittest.TestCase):
     def search_step(self, env):
         tmp = tempfile.TemporaryDirectory()

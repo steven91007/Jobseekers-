@@ -7,7 +7,7 @@ carries the full JD, so score_jobs reads the original text without fetching the 
 The companies live in data/pipeline/careers.json (private, not in git):
     {"companies": [{"name": "Parloa", "ats": "ashby", "slug": "parloa", "enabled": true}, …]}
 Workday slugs are "tenant.wdN/Site". Set "enabled": false to stop following one. --discover adds the boards seen in the
-archived JDs and past runs; it never changes an entry that is already there. Repost agencies (REPOSTERS) are added
+archived JDs, past runs and the last 30 days of freehire results; it never changes an entry that is already there. Repost agencies (REPOSTERS) are added
 disabled.
 
 Same rules as the skill: DE / NL / IE / GB, no Staff / Lead / Principal / Manager titles, jobs of the last N hours. A JD
@@ -47,6 +47,7 @@ WORKDAY_GAP = 2  # seconds
 MAX_DETAILS = 15  # detail requests per board and run (SmartRecruiters, Personio, Workday)
 PER_COMPANY = 3
 JD_LIMIT = freehire.JD_LIMIT
+title_ok, OUR_JD = freehire.title_ok, freehire.OUR_JD  # one title rule for both sources
 PRIORITY = ["德國", "荷蘭", "愛爾蘭", "英國"]
 WORKDAY_QUERIES = ["python", "machine learning", "AI engineer"]
 REPOSTERS = {"jobgether", "bjakcareer", "true-talent-solutions-partners"}  # other companies' jobs, or one ad in many countries
@@ -85,21 +86,25 @@ def boards_in(text):
     return out
 
 
-def discover(path=None, data=None):
-    """Add the boards linked in the archived JDs and past runs; returns the new entries. Only jd/ and runs/ are read:
-    data/pipeline also holds large browser files."""
+def discover(path=None, data=None, extra=None):
+    """Add the boards linked in the archived JDs and past runs, and `extra` = {(ats, slug): company}; returns the new
+    entries. Only jd/ and runs/ are read: data/pipeline also holds large browser files."""
     path, data = Path(path or companies_file()), Path(data or score_jobs.DATA)
     companies = load_companies(path)
     have = {(c["ats"], c["slug"].lower()) for c in companies}
     new = []
+
+    def add(ats, slug, name=""):
+        if (ats, slug.lower()) in have or (ats == "lever" and ("lever-eu", slug.lower()) in have):
+            return
+        have.add((ats, slug.lower()))
+        new.append({"name": name or re.split(r"[./]", slug)[0], "ats": ats, "slug": slug, "enabled": slug.lower() not in REPOSTERS})
     for folder in ("jd", "runs"):
         for f in sorted((data / folder).glob("*.json")):
             for ats, slug in sorted(boards_in(f.read_text(encoding="utf-8", errors="replace"))):
-                if (ats, slug.lower()) in have:
-                    continue
-                have.add((ats, slug.lower()))
-                name = re.split(r"[./]", slug)[0]
-                new.append({"name": name, "ats": ats, "slug": slug, "enabled": slug.lower() not in REPOSTERS})
+                add(ats, slug)
+    for (ats, slug), name in (extra or {}).items():
+        add(ats, slug, name)
     if new:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"companies": companies + new}, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -143,30 +148,6 @@ def place(locations):
     hits = [(country_of(t, c), str(t or "").split(",")[0].strip()) for t, c in locations]
     hits = [h for h in hits if h[0]]
     return min(hits, key=lambda h: PRIORITY.index(h[0])) if hits else (None, "")
-
-
-# ---- titles ------------------------------------------------------------------
-WORK = re.compile(r"\b(?:engineer\w*|engineering|developer|scientist|architect|researcher|programmer|technical staff|sre|"
-                  r"\w*entwickler\w*|\w*ingenieur\w*|\w*architekt\w*)\b", re.I)
-CORE = re.compile(r"\b(?:ai|ki|ml|machine learning|deep learning|llms?|genai|gen ai|generative|agents?|agentic|mlops|computer vision|"
-                  r"nlp|python|back[- ]?end|platform|automation|integrations?|devops|infrastructure|site reliability|sre|cloud)\b", re.I)
-GENERIC = re.compile(r"\b(?:software (?:engineer|developer)|softwareentwickler\w*|full[- ]?stack|forward deployed|applied scientist|"
-                     r"research engineer|technical staff)\b", re.I)
-OTHER_STACK = re.compile(r"\b(?:front[- ]?end|ios|android|mobile|flutter|react native|\.net|c#|java|php|ruby|salesforce|sap abap|embedded|"
-                         r"firmware|hardware|electrical|mechanical|mechatronics?|network engineer|solutions? engineer|pre-?sales|"
-                         r"security)\b", re.I)
-STUDENT = re.compile(r"\b(?:\w*student\w*|thesis|abschlussarbeit|masterarbeit|bachelorarbeit|trainee|ausbildung)\b", re.I)
-OUR_JD = re.compile(r"\bpython\b", re.I)
-
-
-def title_ok(title):
-    """"core" (the title names the skill's work), "generic" (a software engineer whose JD must mention Python) or None."""
-    title = title.split("@")[0]  # "Product Engineer @Krause Automation": the employer is not the job
-    if STUDENT.search(title) or freehire.EXCLUDED_TITLE.search(title) or freehire.OFF_ROLE.search(title) or not WORK.search(title):
-        return None
-    if CORE.search(title):
-        return None if OTHER_STACK.search(title) and not re.search(r"\b(?:ai|ml|llm|python|machine learning)\b", title, re.I) else "core"
-    return "generic" if GENERIC.search(title) and not OTHER_STACK.search(title) else None
 
 
 # ---- the platforms: each returns stubs, `detail` fills in what the list lacks --
@@ -504,7 +485,7 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     if a.discover:
-        new = discover()
+        new = discover(extra=freehire.boards())
         for c in new:
             print(f"+ {c['name']} · {c['ats']} · {c['slug']}" + ("" if c["enabled"] else " · 停用(轉載商)"))
         print(f"{len(new)} 家新增,共 {len(load_companies())} 家:{companies_file()}")

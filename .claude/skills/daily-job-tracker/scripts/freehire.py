@@ -13,6 +13,10 @@ top 50 (2026-11-09: 2 DE jobs combined, 28 per country). Aggregator redirect pag
 (whatjobs, adzuna) are dropped. At most PIPELINE_FREEHIRE_MAX (25) jobs a day reach scoring, Germany first, then
 NL, IE, UK, newest first; the rest are counted, not scored.
 
+Since 2026-11-27 the API leaves `url` empty and offers only a redirect (/api/v1/go/…) that robots.txt closes to programs.
+direct_url() builds the posting's own link from `source` + `external_id`; where that is not possible the job's freehire
+page is the link. Before this fix (2026-12-25) every job without a url was dropped: four weeks with 0 jobs.
+
     python3 freehire.py [--hours 48] [--json]      # print what today's run would add (read-only)
 Env: FREEHIRE_API_URL (self-hosted instance), PIPELINE_FREEHIRE=0 turns the source off in daily_pipeline.py.
 """
@@ -26,6 +30,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 API = os.environ.get("FREEHIRE_API_URL", "https://freehire.me").rstrip("/") + "/api/v1/agent/jobs/search"
 UA = "job-pipeline (personal use; freehire source)"
@@ -49,8 +54,32 @@ RELEVANT = re.compile(
 OFF_ROLE = re.compile(r"\b(?:analyst|sales|marketing|tester|testing|qa|support|speakers?|recruit\w*|account|business development|bdr)\b", re.I)
 AGGREGATORS = re.compile(r"(?:^|\.)(?:whatjobs\.com|adzuna\.[a-z.]+)$", re.I)  # redirect pages, ~500-character text
 EXCLUDED_SENIORITY = {"staff", "principal", "lead", "director", "executive", "manager", "head", "vp"}
+AGGREGATOR_SOURCES = re.compile(r"^(?:whatjobs|adzuna|careerjet)\b", re.I)
 MODES = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site"}
 JD_LIMIT = 20000
+
+
+WORK = re.compile(r"\b(?:engineer\w*|engineering|developer|scientist|architect|researcher|programmer|technical staff|sre|"
+                  r"\w*entwickler\w*|\w*ingenieur\w*|\w*architekt\w*)\b", re.I)
+CORE = re.compile(r"\b(?:ai|ki|ml|machine learning|deep learning|llms?|genai|gen ai|generative|agents?|agentic|mlops|computer vision|"
+                  r"nlp|python|back[- ]?end|platform|automation|integrations?|devops|infrastructure|site reliability|sre|cloud)\b", re.I)
+GENERIC = re.compile(r"\b(?:software (?:engineer|developer)|softwareentwickler\w*|full[- ]?stack|forward deployed|applied scientist|"
+                     r"research engineer|technical staff)\b", re.I)
+OTHER_STACK = re.compile(r"\b(?:front[- ]?end|ios|android|mobile|flutter|react native|\.net|c#|java|php|ruby|salesforce|sap abap|embedded|"
+                         r"firmware|hardware|electrical|mechanical|mechatronics?|network engineer|solutions? engineer|pre-?sales|"
+                         r"security)\b", re.I)
+STUDENT = re.compile(r"\b(?:\w*student\w*|thesis|abschlussarbeit|masterarbeit|bachelorarbeit|trainee|ausbildung)\b", re.I)
+OUR_JD = re.compile(r"\bpython\b", re.I)
+
+
+def title_ok(title):
+    """"core" (the title names the skill's work), "generic" (a software engineer whose JD must mention Python) or None."""
+    title = title.split("@")[0]  # "Product Engineer @Krause Automation": the employer is not the job
+    if STUDENT.search(title) or EXCLUDED_TITLE.search(title) or OFF_ROLE.search(title) or not WORK.search(title):
+        return None
+    if CORE.search(title):
+        return None if OTHER_STACK.search(title) and not re.search(r"\b(?:ai|ml|llm|python|machine learning)\b", title, re.I) else "core"
+    return "generic" if GENERIC.search(title) and not OTHER_STACK.search(title) else None
 
 
 def get(params, timeout=30, retries=3):
@@ -76,15 +105,49 @@ def clean_url(u):
     return urllib.parse.urlunsplit((p.scheme, p.netloc, p.path, urllib.parse.urlencode(q), ""))
 
 
+def split_id(j):
+    """(source, board, id) of a job: external_id is "board:id" ("host/site:/job/path" for Workday)."""
+    board, _, ident = str(j.get("external_id") or "").rpartition(":") if j.get("source") != "workday" else \
+        str(j.get("external_id") or "").partition(":")
+    return str(j.get("source") or ""), board, ident
+
+
+def direct_url(j):
+    """The posting's own page; the job's freehire page when the platform's link cannot be built; "" without either."""
+    source, board, ident = split_id(j)
+    if source == "linkedin" and ident.isdigit():
+        return f"https://www.linkedin.com/jobs/view/{ident}"
+    if board and ident:
+        made = {"ashby": f"https://jobs.ashbyhq.com/{board}/{ident}", "lever": f"https://jobs.lever.co/{board}/{ident}",
+                "greenhouse": f"https://job-boards.greenhouse.io/{board}/jobs/{ident}",
+                "smartrecruiters": f"https://jobs.smartrecruiters.com/{board}/{ident}",
+                "personio": f"https://{board}.jobs.personio.com/job/{ident}", "workable": f"https://apply.workable.com/j/{ident}",
+                "workday": f"https://{board}{ident}"}.get(source)
+        if made:
+            return made
+    return f"https://freehire.me/jobs/{j['public_slug']}" if j.get("public_slug") else ""
+
+
+def board_of(j):
+    """(platform, slug) of the careers page a job comes from, in careers.py's terms, else None."""
+    source, board, _ = split_id(j)
+    if not board or source not in ("ashby", "greenhouse", "lever", "smartrecruiters", "personio", "recruitee", "workable", "workday"):
+        return None
+    return source, {"personio": f"{board}.jobs.personio.com", "workday": board.replace(".myworkdayjobs.com", "")}.get(source, board)
+
+
 def to_job(j):
     """A freehire job → the daily search's job shape, or None when the skill's rules exclude it."""
-    title, url = str(j.get("title") or "").strip(), str(j.get("url") or "").strip()
+    title, url = str(j.get("title") or "").strip(), str(j.get("url") or "").strip() or direct_url(j)
     enr = j.get("enrichment") or {}
     if not title or not re.match(r"https?://", url) or EXCLUDED_TITLE.search(title):
         return None
     if not RELEVANT.search(title) or OFF_ROLE.search(title):
         return None
-    if AGGREGATORS.search(urllib.parse.urlsplit(url).netloc):
+    kind = title_ok(title)
+    if not kind or (kind == "generic" and not OUR_JD.search(str(j.get("description") or ""))):
+        return None
+    if AGGREGATORS.search(urllib.parse.urlsplit(url).netloc) or AGGREGATOR_SOURCES.search(str(j.get("source") or "")):
         return None
     if str(enr.get("seniority") or "").lower() in EXCLUDED_SENIORITY or j.get("requires_clearance") or enr.get("requires_clearance"):
         return None
@@ -132,6 +195,20 @@ def search(hours=48, queries=QUERIES, countries=COUNTRIES, limit=50, cap=None, g
     log(f"freehire: {raw} 筆結果,{len(jobs)} 筆符合條件 {by_country},取 {len(kept)} 筆評分"
         + (f",{len(errors)} 個查詢失敗" if errors else ""))
     return {"jobs": kept, "errors": errors, "raw": raw, "by_country": by_country, "dropped": dropped}
+
+
+def boards(days=30, pages=4, getter=get):
+    """{(platform, slug): company} of the careers pages behind the relevant jobs of the last `days` days."""
+    def page(a):
+        return (getter({"q": a[1], "countries": [a[0]], "posted_within_days": days, "limit": 50, "offset": 50 * a[2],
+                        "posting_language": "en"}) or {}).get("data") or []
+    out = {}
+    with ThreadPoolExecutor(4) as pool:
+        for data in pool.map(page, [(c, q, n) for c in COUNTRIES for q in QUERIES for n in range(pages)]):
+            for j in data:
+                if board_of(j) and title_ok(str(j.get("title") or "")):
+                    out.setdefault(board_of(j), str(j.get("company") or ""))
+    return out
 
 
 def main(argv=None):
