@@ -5,7 +5,7 @@
     python3 daily_pipeline.py --only search|interest|cv|summary [--force]
 
 Steps
-  a) search   headless `claude -p "/daily-job-tracker --hours N --pipeline"` → jobs JSON, plus freehire.py (public
+  a) search   careers.py (company careers pages, first source; real runs only), then headless `claude -p "/daily-job-tracker --hours N --pipeline"` → jobs JSON, plus freehire.py (public
               API, real runs only) → dedupe against every Sheet tab → one row per job advertised in several cities
               (consolidate) → score_jobs.py → pipeline_append (每日職缺). Jobs per source go to the ledger
               (by_source); source_health() turns a source that went quiet into a summary line.
@@ -26,7 +26,7 @@ Idempotent: data/pipeline/runs/<date>.json records each step and each job's sub-
 a rerun resumes where it stopped and never duplicates; the Sheet dedupes by URL as well. Never submits an
 application. Logs: data/pipeline/logs/.
 
-Env: PIPELINE_MAX_CV=5 · PIPELINE_MAX_ATTEMPTS=2 · PIPELINE_HOURS=48 · PIPELINE_CV_TIMEOUT=5400 (s) ·
+Env: PIPELINE_CAREERS=0 (careers pages off) · PIPELINE_MAX_CV=5 · PIPELINE_MAX_ATTEMPTS=2 · PIPELINE_HOURS=48 · PIPELINE_CV_TIMEOUT=5400 (s) ·
 PIPELINE_DATA=<repo>/data/pipeline · PIPELINE_BROWSER_JD=0 (no Chrome fallback) · PIPELINE_MODEL=opus · CLAUDE_BIN=claude · CODEX_BIN=codex · AI_JOB_TRACKER_SHEET_CONFIG.
 """
 import argparse
@@ -48,6 +48,7 @@ for _bin in (Path.home() / ".npm-global" / "bin", Path.home() / ".local" / "bin"
     if _bin.is_dir() and str(_bin) not in os.environ.get("PATH", "").split(":")[:2]:
         os.environ["PATH"] = f"{_bin}:{os.environ.get('PATH', '')}"
 import browser_jd  # noqa: E402
+import careers  # noqa: E402
 import drive_upload  # noqa: E402
 import freehire  # noqa: E402
 import german_gate  # noqa: E402
@@ -259,6 +260,9 @@ def search_prompt(hours, known_file):
 Pipeline mode (headless daily run): follow the skill's sections 1–3 (targets, search, fields, exclusions) but do NOT
 touch the AI Job Tracker artifact or the Google Sheet — the orchestrator scores and writes. URLs already tracked
 (one per line, normalised) are in {known_file}: skip those jobs without fetching them.
+Source order (candidate, 2026-12-25): 1) company careers pages, 2) Indeed, 3) every other source. Finish one before the
+next, and return "jobs" in that order. Indeed pages are never fetched (its robots.txt forbids it): find the job in
+WebSearch results, then confirm it on the company's careers page; "url" is that page and "indeed_url" the Indeed link.
 Never invent a job: every job needs a real URL you opened or found. For each job, put the JD's responsibilities and
 requirements text you read (≤ 3000 characters, in the JD's words) in "jd".
 Language: a job that needs German (any level, or a JD written in German that does not say English is enough) goes in
@@ -267,7 +271,7 @@ or language skills word for word, with the heading it sits under, and copy those
 fetch summary can turn "Fluent in German and English" into "German is a plus", so never paraphrase them.
 End your final message with ONE fenced ```json block:
 {{"jobs": [{{"company": "", "title": "", "url": "", "city": "", "country": "德國|荷蘭|英國|愛爾蘭", "mode": "Hybrid|Remote|On-site|未註明",
-"posted": "YYYY-MM-DD", "linkedin_url": "", "jd": ""}}], "skipped": [{{"company": "", "title": "", "reason": ""}}],
+"posted": "YYYY-MM-DD", "linkedin_url": "", "indeed_url": "", "jd": ""}}], "skipped": [{{"company": "", "title": "", "reason": ""}}],
 "sources": ["url", …]}}"""
 
 
@@ -379,15 +383,20 @@ def to_pipeline_row(job, sc, day):
 # ---- sources: where the jobs came from, and whether a source went quiet ------
 BOARDS = [("Arbeitnow", r"arbeitnow\."), ("Built In", r"builtin"), ("GermanTechJobs", r"germantechjobs\."),
           ("EnglishJobs.de", r"englishjobs\.de"), ("Berlin Startup Jobs", r"berlinstartupjobs\."), ("StepStone", r"stepstone\."),
-          ("WeAreDevelopers", r"wearedevelopers\."), ("LinkedIn", r"linkedin\.com")]
+          ("WeAreDevelopers", r"wearedevelopers\."), ("LinkedIn", r"linkedin\.com"),
+          ("Indeed", r"(?:^|\.)indeed\.")]
 # the skill's must-see sources (SKILL.md §1 地點) plus freehire: silence from one of them is worth a line
-MUST_SEE = ["Arbeitnow", "GermanTechJobs", "EnglishJobs.de", "Berlin Startup Jobs", "StepStone", "LinkedIn", "freehire"]
+MUST_SEE = ["Indeed", "Arbeitnow", "GermanTechJobs", "EnglishJobs.de", "Berlin Startup Jobs", "StepStone", "LinkedIn", "freehire"]
 HEALTH_DAYS = 7
 
 
 def source_of(job):
     if job.get("source") == "freehire":
         return "freehire"
+    if job.get("source") == "careers":
+        return "公司官網"
+    if job.get("indeed_url"):
+        return "Indeed"
     if job.get("linkedin_url"):
         return "LinkedIn"
     host = re.sub(r"^https?://", "", str(job.get("url") or "")).split("/")[0].lower()
@@ -483,6 +492,13 @@ def step_search(ctx):
     known_file = DATA / "runs" / f"{ctx.day}.known_urls.txt"
     known_file.parent.mkdir(parents=True, exist_ok=True)
     known_file.write_text("\n".join(sorted(known)), encoding="utf-8")
+    official = {"jobs": [], "errors": []}
+    if getattr(ctx, "live_fetch", False) and os.environ.get("PIPELINE_CAREERS") != "0":
+        official = careers.search(hours, known, log=ctx.log)
+        for e in official["errors"]:
+            ctx.failures.append({"url": "", "step": "公司官網來源", "reason": e})
+        known_file.write_text("\n".join(sorted(known | {score_jobs.url_key(j["url"]) for j in official["jobs"]})),
+                              encoding="utf-8")  # the agent need not look for these again
     if ctx.dry_run:
         found = json.loads(Path(ctx.fixture_jobs).read_text(encoding="utf-8")) if ctx.fixture_jobs else {"jobs": []}
         found = found if isinstance(found, dict) else {"jobs": found}
@@ -492,6 +508,7 @@ def step_search(ctx):
                                  SEARCH_TOOLS, "search", ctx.log, ctx.day, timeout=3600)
         ctx.cost += cost
     jobs = [j for j in found.get("jobs", []) if re.match(r"https?://", str(j.get("url") or ""))]
+    jobs = official["jobs"] + jobs  # careers pages first: the company's own link and JD win the dedupe
     fh = {"jobs": [], "errors": []}
     if getattr(ctx, "live_fetch", False) and os.environ.get("PIPELINE_FREEHIRE") != "0":
         fh = freehire.search(hours, log=ctx.log)  # the agent's jobs come first: their JD text wins the dedupe
@@ -507,9 +524,10 @@ def step_search(ctx):
         seen.add(k)
         fresh.append(j)
     fresh, mass = consolidate(fresh)
-    ctx.log(f"search: {len(jobs)} 筆有連結(freehire {len(fh['jobs'])}),{len(fresh)} 筆是新的(視窗 {hours} 小時)"
+    ctx.log(f"search: {len(jobs)} 筆有連結(公司官網 {len(official['jobs'])}、freehire {len(fh['jobs'])}),{len(fresh)} 筆是新的(視窗 {hours} 小時)"
             + (f",{len(mass)} 組同職缺多城市張貼已合併" if mass else ""))
-    fetch = (lambda u: "(dry-run JD)") if ctx.dry_run else score_jobs.fetch_jd
+    fetch = (lambda u: "(dry-run JD)") if ctx.dry_run else \
+        (lambda u: None if re.search(r"^https?://[^/]*\bindeed\.", u or "") else score_jobs.fetch_jd(u))  # robots.txt
     scored = score_jobs.score_jobs(fresh, dry_run=ctx.dry_run, log=ctx.log, fetch=fetch, exclude_german=True)
     rows, german, expired = [], [], []
     for j, sc in zip(fresh, scored):
@@ -538,6 +556,7 @@ def step_search(ctx):
         ctx.log("search: " + line)
     st.update(done=True, hours=hours, found=len(jobs), added=len(added), skipped=found.get("skipped", []), german=german,
               expired=expired, mass=mass, by_source=counts, health=health,
+              careers={k: official[k] for k in ("boards", "listed", "by_country", "dropped", "reasons") if k in official},
               freehire={k: fh.get(k) for k in ("raw", "by_country", "dropped") if k in fh},
               new=[r for r in rows if score_jobs.url_key(r["url"]) in added_keys])
     ctx.ledger.save()

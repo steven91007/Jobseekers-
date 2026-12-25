@@ -65,6 +65,13 @@ argument-hint: "[--hours 48] [--countries DE,NL,IE,UK] [--pipeline]"
 
 先用 ToolSearch 載入 `WebSearch`、`WebFetch`(若為 deferred)。同一輪的獨立查詢放在同一個回應裡並行送出。
 
+### 搜尋順序(使用者 2026-12-25 指定)
+**先公司官網,再 Indeed,最後才是其他來源。** 前一步做完才做下一步;同一職缺在多處出現時,`url` 一律用官網連結。
+
+1. **公司官網**:`careers.py` 直接讀公司招募頁的公開職缺資料(公司名單在 `data/pipeline/careers.json`),`--pipeline` 模式由 `daily_pipeline.py` 在你之前跑完,結果已列在已追蹤連結檔。你負責名單以外的公司,用 WebSearch 限定招募系統網域找,例:`allowed_domains: ["jobs.ashbyhq.com", "job-boards.greenhouse.io", "job-boards.eu.greenhouse.io", "jobs.lever.co", "jobs.smartrecruiters.com", "jobs.personio.com"]`,查 `AI engineer Berlin`、`python backend engineer Germany` 等;德國至少 4 組,其他三國各 1 組。
+2. **Indeed**(2c 節)。
+3. **其他來源**:2a 的求職網站與 2b 的 LinkedIn。
+
 ### 2a. 一般搜尋
 - 目標:過去約 **24–48 小時**內新刊登的職缺。
 - **四個國家分別搜尋**,兩大類各用不同關鍵字組合,**每個國家至少 3–4 組查詢**。例:
@@ -78,7 +85,7 @@ argument-hint: "[--hours 48] [--countries DE,NL,IE,UK] [--pipeline]"
   - `Python-Entwickler Backend (m/w/d) München englischsprachig`
   德文標題本身不代表要德語。照第 1 節「語言排除」讀 JD 原文:要求德語的放 `skipped`,說英文即可的放 `jobs`。`german_gate.py` 還會再審一次。
 - `daily_pipeline.py` 搜尋後另外查 freehire.me 公開 API(`freehire.py`,不花模型費用),國家是 DE/NL/IE/GB,只取英文張貼,德文職稱也會查。每天最多 25 筆送評分,德國優先。這部分不必由你搜尋。
-- 來源可包含:LinkedIn、Indeed、Glassdoor、StepStone(德國)、Welcome to the Jungle、Otta、Wellfound、WeAreDevelopers、Built In London / Dublin、Arbeitnow、公司官網招募頁。
+- 來源可包含:LinkedIn、Glassdoor、StepStone(德國)、Welcome to the Jungle、Otta、Wellfound、WeAreDevelopers、Built In London / Dublin、Arbeitnow。
 - 用 **WebFetch** 打開職缺頁確認細節。
 
 ### 2b. LinkedIn 必搜
@@ -90,6 +97,13 @@ argument-hint: "[--hours 48] [--countries DE,NL,IE,UK] [--pipeline]"
   - 追蹤器「連結」欄放**可以打開的確認頁**;
   - 「技術重點」欄末尾註記 `LinkedIn 亦有刊登:<LinkedIn 連結>`。
 - 若**只找得到 LinkedIn 連結**、無法確認細節:可以收錄,但未知欄位填 `未確認(僅 LinkedIn)`,priority 最多 3,並在摘要中標明。
+
+### 2c. Indeed(官網之後、其他來源之前)
+- WebSearch 設定 `allowed_domains`:德國 `["de.indeed.com"]` 至少 4 組,`["uk.indeed.com"]`、`["ie.indeed.com"]`、`["nl.indeed.com"]` 各 1–2 組。例:`viewjob AI engineer Berlin`、`viewjob Python backend engineer Germany`。
+- **不要用 WebFetch 開 Indeed 的頁面**(robots.txt 禁止,也會被擋),也不要用其他方法繞過。只用搜尋結果得到公司名與職稱,再搜尋該公司官網的同一職缺並打開確認。
+- 官網找得到 → `url` 放官網連結,`indeed_url` 放 Indeed 連結。只有求職網站找得到 → `url` 放那個可以打開的頁面。
+- 只找得到 Indeed 連結 → 可以收錄,未知欄位填 `未確認(僅 Indeed)`,priority 最多 3。
+- 搜尋結果常有過期職缺:看不出刊登日期、也無法在官網確認仍在徵才的,不收。`q-…-jobs.html` 是列表頁,不是職缺。
 
 ---
 
@@ -133,7 +147,7 @@ argument-hint: "[--hours 48] [--countries DE,NL,IE,UK] [--pipeline]"
 ### `--pipeline` 模式(每日自動流程 `daily_pipeline.py` 以 headless `claude -p` 呼叫)
 - 只做第 1–3 節(搜尋、確認細節、排除條件)。**不碰** artifact、不寫 Sheet、不評分:評分與寫入由 `daily_pipeline.py` 負責。
 - prompt 會給一個已追蹤連結的檔案:裡面的職缺不用再開。
-- 最後一則訊息以一個 ```json 區塊結尾:`{"jobs": [{company, title, url, city, country, mode, posted, linkedin_url, jd}], "skipped": [{company, title, reason}], "sources": [...]}`。不要捏造職缺。
+- 最後一則訊息以一個 ```json 區塊結尾:`{"jobs": [{company, title, url, city, country, mode, posted, linkedin_url, indeed_url, jd}], "skipped": [{company, title, reason}], "sources": [...]}`。不要捏造職缺。
 
 ---
 
