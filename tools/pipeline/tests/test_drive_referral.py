@@ -90,6 +90,22 @@ class Referral(unittest.TestCase):
         self.assertEqual(referral.full_message(p, "Scout24", "AI Automation Engineer", "https://drive.google.com/file/d/F3/view"),
                          EXPECTED_FULL)
 
+    def test_taiwan_job_gets_the_chinese_referral_request(self):
+        ppl = [{"name": "陳怡君", "title": "ML Engineer", "url": "u", "why": "", "group": "team"}]
+        zh = referral.with_messages(ppl, "Appier", "Senior AI Engineer", "https://cv", "台灣", "Taipei")[0]
+        self.assertIn("陳怡君 您好", zh["full"])
+        self.assertIn("在 Appier 擔任 ML Engineer", zh["full"])
+        self.assertIn("協助內推", zh["full"])
+        self.assertIn("https://cv", zh["full"])
+        self.assertNotIn("My name is", zh["full"])
+        self.assertIn("內推", zh["note"])
+        self.assertEqual(zh["lang"], "zh-TW")
+        self.assertLessEqual(len(referral.connect_note(ppl[0], "Appier", "Principal " + "Long Title " * 40, zh=True)), 280)
+        self.assertTrue(referral.is_taiwan("", "Hsinchu") and referral.is_taiwan("Taiwan"))
+        en = referral.with_messages(ppl, "Scout24", "AI Engineer", "https://cv", "德國", "Munich")[0]
+        self.assertIn("My name is Amo Hsu", en["full"])
+        self.assertNotIn("lang", en)
+
     def test_connect_note_fits_280_and_names_role_and_referral(self):
         p = {"name": "Ann Lee", "title": "x"}
         for title in ("AI Automation Engineer", "Senior Machine Learning Platform Engineer, Generative AI Agents and Retrieval "

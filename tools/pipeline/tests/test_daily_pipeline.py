@@ -57,6 +57,36 @@ class Pipeline(unittest.TestCase):
     def ledger(self, day="2026-11-01", dry_run=False):
         return json.loads((self.data / ("dry_runs" if dry_run else "runs") / f"{day}.json").read_text(encoding="utf-8"))
 
+    def test_job_requiring_german_never_reaches_the_sheet(self):
+        need = {"company": "BeNeering", "title": "AI Solutions Architect", "url": "https://jobs.example.com/german", "city": "Berlin",
+                "country": "德國", "mode": "Hybrid", "jd": JD + "\nWho You Are\nFluent in German and English"}
+        self.jobs.write_text(json.dumps({"jobs": [need, JOBS["jobs"][0]]}, ensure_ascii=False), encoding="utf-8")
+        p = self.run_("--dry-run", "--fixture-jobs", str(self.jobs), "--only", "search", "--only", "summary")
+        led = self.ledger(dry_run=True)["steps"]["search"]
+        self.assertEqual([g["company"] for g in led["german"]], ["BeNeering"])
+        self.assertEqual(led["german"][0]["quote"], "Fluent in German and English")
+        self.assertEqual([r["company"] for r in led["new"]], ["Fixture Labs"])
+        self.assertIn("因德語要求排除", p.stdout)
+
+    def test_pasted_interest_job_requiring_german_gets_no_cv(self):
+        self.fake.call("interest_append", rows=[{"url": "https://jobs.example.com/interest-de", "note": ""}])
+        self.jobs.write_text(json.dumps({"jobs": []}), encoding="utf-8")
+        stub = Path(self.tmp.name) / "stub.py"
+        stub.write_text(
+            "import sys, runpy\n"
+            f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+            "import score_jobs\n"
+            "score_jobs.fetch_jd = lambda u, **k: 'Who You Are\\nFluent in German and English\\n' + 'Python and agents. ' * 40\n"
+            f"sys.argv = {[str(PIPE)]!r} + sys.argv[1:]\n"
+            f"runpy.run_path({str(PIPE)!r}, run_name='__main__')\n", encoding="utf-8")
+        p = subprocess.run([sys.executable, str(stub), "--date", "2026-11-01", "--only", "interest", "--only", "cv", "--only", "summary"],
+                           env=self.env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stderr[-2000:])
+        row = self.fake.table("興趣職缺")[0]
+        self.assertEqual(row["處理狀態"], "略過")
+        self.assertEqual(self.fake.table("投遞表單"), [])
+        self.assertIn("Fluent in German and English", self.ledger()["steps"]["interest"]["german"][0]["quote"])
+
     def notion_ops(self):
         p = Path(str(self.claude_log) + ".notion")
         return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
@@ -191,6 +221,18 @@ class Pipeline(unittest.TestCase):
                          [("update", "是", True)])
         state = json.loads((self.data / "notion_state.json").read_text(encoding="utf-8"))
         self.assertEqual(len(state["每日職缺"]), 2)
+
+    def test_notion_dead_page_is_recreated(self):
+        self.fake.call("pipeline_backfill")
+        self.run_("--only", "notion")
+        self.fake.call("pipeline_update", rows=[{"url": "https://www.arbeitnow.com/jobs/acme-ai-engineer-123", "decision": "是"}])
+        self.run_("--only", "notion", env={"FAKE_NOTION_DEAD": "1"})
+        self.assertEqual([o["op"] for o in self.notion_ops()[2:]], ["update", "create"])
+        self.assertNotIn("同步", json.dumps(self.ledger()["failures"], ensure_ascii=False))
+        state = json.loads((self.data / "notion_state.json").read_text(encoding="utf-8"))["每日職缺"]
+        self.assertEqual(sum(v["page"].startswith("https://www.notion.so/new-") for v in state.values()), 1)
+        self.run_("--only", "notion")
+        self.assertEqual(len(self.notion_ops()), 4)  # in sync again
 
     def test_notion_failure_is_retried_next_run(self):
         self.fake.call("pipeline_backfill")

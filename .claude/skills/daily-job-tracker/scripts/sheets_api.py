@@ -156,6 +156,45 @@ def cell_data(v):
     return {"userEnteredValue": {"stringValue": "" if v is None else str(v)}}, "userEnteredValue"
 
 
+FINAL_STATUSES = {"被拒絕", "不考慮"}
+STAGE_NUM = "一二三四五六七八九十"
+
+
+def stage_rank(status):
+    """Order of the tracker's 狀態 values (furthest stage reached), or None for a value this table does not know."""
+    s = str(status or "").strip()
+    if s in ("", "準備中"):
+        return 0
+    if s == "履歷送出":
+        return 1
+    m = re.fullmatch(r"第(.+)關面試", s)
+    if m:
+        i = STAGE_NUM.find(m.group(1))
+        return 2 + i if i >= 0 else None
+    if "offer" in s.casefold():
+        return 50
+    return None
+
+
+def is_final(status):
+    s = str(status or "").strip()
+    return s in FINAL_STATUSES or "offer" in s.casefold()
+
+
+def refuse_status(current, new):
+    """Why an unattended write of `new` over `current` is refused, else None: 狀態 never moves backwards, and a
+    final status (被拒絕 / 不考慮 / Offer) is the candidate's to change."""
+    cur = str(current or "").strip()
+    if is_final(cur):
+        return f"{cur} is final: change it by hand"
+    if str(new or "").strip() in FINAL_STATUSES:
+        return None  # a rejection may close any open stage
+    a, b = stage_rank(cur), stage_rank(new)
+    if a is not None and b is not None and b < a:
+        return f"would move 狀態 back from {cur} to {new}"
+    return None
+
+
 def list_rule(options):
     return {"condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": o} for o in options]},
             "strict": True, "showCustomUi": True}
@@ -583,6 +622,75 @@ class Backend:
         in_sub = {url_key(x["url"]) for x in sub}
         not_found = [j for j in not_found if not (j.get("url") and url_key(j["url"]) in in_sub)]
         return {"updated": updated, "not_found": not_found, "rejected": rejected, "submissions_updated": sub}
+
+    def a_status_rows(self, b):
+        """Set 狀態 on rows addressed by tab + row (morning run auto-apply). A row is written only when its 公司 cell
+        still holds the expected company (rows may have moved), the status is one of the dropdown options, and the
+        write neither moves 狀態 backwards nor touches a final status (refuse_status).
+        rows: [{tab, row, company, status, line?, end?}] — line is appended to 求職過程, end (ISO) fills an empty
+        結束追蹤日期."""
+        main = self.book.main()
+        allowed = set(self.status_options(main, headers(main)))
+        squash = lambda v: re.sub(r"\s+", " ", str(v or "")).strip().casefold()
+        updated, skipped = [], []
+        for j in b.get("rows") or []:
+            t = main if j.get("tab") in (MAIN_NAME, main.title) else self.book.tab(j.get("tab"))
+            status, r = str(j.get("status") or ""), int(j.get("row") or 0)
+            why = None
+            if t is None or not t.grid or r < 2:
+                why = "tab / row not found"
+            elif not status or (allowed and status not in allowed):
+                why = "status not in the dropdown"
+            else:
+                h = headers(t)
+                if squash(disp(t.cell(r, h["cols"]["公司"]))) != squash(j.get("company")):
+                    why = "company at that row changed"
+                else:
+                    why = refuse_status(disp(t.cell(r, h["cols"]["狀態"])), status)
+            if why:
+                skipped.append({**j, "why": why})
+                continue
+            c = h["cols"]
+            self.book.set(t, r, c["狀態"], status)
+            if j.get("line") and c.get("求職過程"):
+                prev = disp(t.cell(r, c["求職過程"]))
+                line = ("- " if prev.lstrip().startswith("- ") else "") + j["line"]
+                self.book.set(t, r, c["求職過程"], prev.rstrip() + "\n" + line if prev.strip() else line)
+            if j.get("end") and c.get("結束追蹤日期") and not disp(t.cell(r, c["結束追蹤日期"])).strip():
+                self.book.set(t, r, c["結束追蹤日期"], to_date(j["end"]))
+            updated.append({"tab": t.title, "row": r, "company": j.get("company"), "status": status})
+        return {"updated": updated, "skipped": skipped}
+
+    def a_close_rows(self, b):
+        """End the tracking of rows the candidate chose to close (morning.py stale --close): fill an empty
+        結束追蹤日期 and append one 求職過程 line. 狀態 is left as it is: the dropdown has no "no reply" value and a
+        silent application is not a rejection. Same company check as status_rows; a row already closed is skipped.
+        rows: [{tab, row, company, end (ISO), line}]"""
+        main = self.book.main()
+        squash = lambda v: re.sub(r"\s+", " ", str(v or "")).strip().casefold()
+        updated, skipped = [], []
+        for j in b.get("rows") or []:
+            t = main if j.get("tab") in (MAIN_NAME, main.title) else self.book.tab(j.get("tab"))
+            r = int(j.get("row") or 0)
+            h = headers(t) if t is not None and t.grid and r >= 2 else None
+            c = h["cols"] if h else {}
+            why = None
+            if not h or "結束追蹤日期" not in c:
+                why = "tab / row / 結束追蹤日期 column not found"
+            elif squash(disp(t.cell(r, c["公司"]))) != squash(j.get("company")):
+                why = "company at that row changed"
+            elif disp(t.cell(r, c["結束追蹤日期"])).strip():
+                why = "already closed"
+            if why:
+                skipped.append({**j, "why": why})
+                continue
+            self.book.set(t, r, c["結束追蹤日期"], to_date(j["end"]))
+            if j.get("line") and c.get("求職過程"):
+                prev = disp(t.cell(r, c["求職過程"]))
+                line = ("- " if prev.lstrip().startswith("- ") else "") + j["line"]
+                self.book.set(t, r, c["求職過程"], prev.rstrip() + "\n" + line if prev.strip() else line)
+            updated.append({"tab": t.title, "row": r, "company": j.get("company")})
+        return {"updated": updated, "skipped": skipped}
 
     # -- pipeline tabs (header row 1, columns by title) ------------------------
     def ptab(self, name):
@@ -1060,6 +1168,28 @@ class Backend:
                 self.write_extras(tab, h, r["row"], j)
                 updated.append({"url": j["url"], "row": r["row"]})
         return {"updated": updated, "not_found": not_found}
+
+    def a_submissions_relink(self, b):
+        """Re-point every 投遞表單列 link in 每日職缺 / 興趣職缺 at the row its job is on now.
+        The link holds a fixed row number, so deleting or moving a 投遞表單 row leaves it pointing at another job.
+        Match by job URL, else company + title (a job can be tracked under two URLs); no match → clear the link."""
+        rows = self.read_submissions(self.submit_tab())
+        norm = lambda s: re.sub(r"\W+", "", str(s or "")).lower()
+        by_url = {url_key(r["url"]): r["row"] for r in rows if r.get("url")}
+        by_name = {(norm(r.get("company")), norm(r.get("title"))): r["row"] for r in rows}
+        changed = []
+        for name in (PIPE_NAME, INTEREST_NAME):
+            fixes = []
+            for r in self.read_tab(self.ptab(name), TABS[name]["cols"]):
+                cur = str(r.get("submission_row") or "")
+                row = by_url.get(url_key(r["url"])) or by_name.get((norm(r.get("company")), norm(r.get("title"))))
+                want = f"第 {row} 列" if row else ""
+                if cur != want:
+                    fixes.append({"url": r["url"], "submission_row": row or ""})
+                    changed.append({"tab": name, "company": r.get("company", ""), "from": cur, "to": want})
+            if fixes:
+                self.update_by_url(name, fixes)
+        return {"changed": changed}
 
     def a_referral_sent(self, b):
         tab = self.submit_tab()

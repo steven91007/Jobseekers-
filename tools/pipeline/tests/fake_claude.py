@@ -42,6 +42,11 @@ if prompt.startswith("Sync "):
     with open(os.environ["FAKE_CLAUDE_LOG"] + ".notion", "a") as f:
         for r in rows:
             f.write(json.dumps({"tab": tab, **r}, ensure_ascii=False) + "\n")
+    if os.environ.get("FAKE_NOTION_DEAD"):   # every update hits a trashed page; creates work
+        reply({"results": [{"key": r["key"], "ok": False, "page_url": r["page_url"], "error": "page is in the trash"}
+                           if r["op"] == "update" else
+                           {"key": r["key"], "ok": True, "page_url": "https://www.notion.so/new-" + re.sub(r"[^a-z0-9]", "", r["key"])[-12:]}
+                           for r in rows]})
     reply({"results": [{"key": r["key"], "ok": True, "page_url": r.get("page_url") or
                         "https://www.notion.so/" + ("daily" if tab == "每日職缺" else "interest") + "-" + re.sub(r"[^a-z0-9]", "", r["key"])[-12:]}
                        for r in rows]})
