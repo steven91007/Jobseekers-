@@ -28,10 +28,11 @@ MOVE_RE = re.compile(r"(plan to move to )([A-Z][A-Za-z ]+?)( on )")
 VISA_LINE = "I do not need visa sponsorship."
 # candidate's visa position per destination (CONF-i3); other countries must be confirmed first
 VISA = {"Germany": VISA_LINE, "the Netherlands": VISA_LINE, "Netherlands": VISA_LINE, "Ireland": VISA_LINE,
+        "Australia": "I will need visa sponsorship.",  # CONF-av1
         "the United Kingdom": "I will need visa sponsorship.", "United Kingdom": "I will need visa sponsorship."}
 HEADER_GAP = 30  # spaces between title and e-mail in the template header line
 # "colleagues across …" (paragraph 3) follows the destination (candidate's rule, CONF-ak1):
-# Germany → no Netherlands; the Netherlands, the United Kingdom, Ireland → all three regions.
+# Germany → no Netherlands; the Netherlands, the United Kingdom, Ireland, Australia → all three regions.
 REGIONS_TPL = "Germany, the Netherlands, and Asia"
 REGIONS = {"Germany": "Germany and Asia"}
 

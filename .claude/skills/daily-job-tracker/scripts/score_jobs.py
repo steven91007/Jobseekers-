@@ -80,8 +80,8 @@ EXPIRED_RE = re.compile(
 CANDIDATE_FACTS = """\
 - 6 years of industry experience (Jan 2021 – present; CONF-i2). Current employer: Delta Electronics (Taiwan); earlier Mirle Automation.
 - English C1 (confirmed). German: not confirmed (treat a German-language requirement as NOT met).
-- Moves to Germany on 2027-01-01 (CONF-i4). Visa: no sponsorship needed for Germany, the Netherlands, Ireland; the United Kingdom requires sponsorship (CONF-i3).
-- Australia is in scope (candidate, 2026-12-25); the visa position there is not confirmed: evidence "unknown", never a blocker (eligibility_gate.py flags it).
+- Moves to Germany on 2027-01-01 (CONF-i4). Visa: no sponsorship needed for Germany, the Netherlands, Ireland; the United Kingdom and Australia require sponsorship (CONF-i3, CONF-av1).
+- Australia is in scope (candidate, 2026-12-25). A JD there that says nothing about sponsorship is evidence "unknown", not a blocker (eligibility_gate.py flags it).
 - Lives and works in Taiwan until the move. A job located in Taiwan is in scope (candidate's rule, 2026-11-07) and needs no visa or sponsorship.
 - MaterialCheck: phase 1 in production, used by 200+ NPE and engineers (CONF-an); phases 2–3 not delivered."""
 
