@@ -25,6 +25,9 @@ P3_OPENING = ("Your international orientation and diverse team fascinate me, sin
               "been interested in working in diverse environments.")
 P2_START = "As you will see from my CV,"
 MOVE_RE = re.compile(r"(plan to move to )([A-Z][A-Za-z ]+?)( on )")
+# no move date for these countries (candidate's rule, CONF-av2): the date is the move to Germany, and a visa comes first
+NO_DATE = {"Australia"}
+MOVE_DATE_RE = re.compile(r"\bI plan to move to [A-Z][A-Za-z ]+? on [A-Z][a-z]+ \d{1,2}(?:st|nd|rd|th)?, \d{4}")
 VISA_LINE = "I do not need visa sponsorship."
 # candidate's visa position per destination (CONF-i3); other countries must be confirmed first
 VISA = {"Germany": VISA_LINE, "the Netherlands": VISA_LINE, "Netherlands": VISA_LINE, "Ireland": VISA_LINE,
@@ -76,7 +79,10 @@ def build(template: Path, slots: dict, out: Path) -> list[str]:
             if P3_OPENING in t:
                 t = t.replace(P3_OPENING, line)
                 done["opening"] += 1
-            if MOVE_RE.search(t):
+            if country in NO_DATE and MOVE_DATE_RE.search(t):
+                t = MOVE_DATE_RE.sub(f"I am open to relocating to {country}", t, count=1)
+                done["country"] += 1
+            elif country not in NO_DATE and MOVE_RE.search(t):
                 t = MOVE_RE.sub(lambda m: m.group(1) + country + m.group(3), t, count=1)
                 done["country"] += 1
             if REGIONS_TPL in t:

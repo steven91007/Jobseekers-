@@ -85,6 +85,9 @@ class Visa(unittest.TestCase):
         sys.path.insert(0, str(SCRIPTS.parents[1] / "cover-letter" / "scripts"))
         import build_letter
         self.assertEqual(build_letter.VISA["Australia"], "I will need visa sponsorship.")
+        self.assertIn("Australia", build_letter.NO_DATE)
+        line = "I am currently living in Taiwan and I plan to move to Germany on January 1st, 2027. I do not"
+        self.assertEqual(build_letter.MOVE_DATE_RE.sub("X", line), "I am currently living in Taiwan and X. I do not")
 
 
 if __name__ == "__main__":
