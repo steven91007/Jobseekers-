@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>總覽:求職系統架構</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700;900&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --paper: #f8fafb; --paper-2: #eef1f4; --ink: #17212b; --muted: #5b6875;
+      --rule: #cfd7df; --accent: #2f5d8a;
+      --font-sans: 'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif;
+      --font-mono: 'IBM Plex Mono',ui-monospace,monospace;
+    }
+    body {
+      font-family: var(--font-sans); background: var(--paper); color: var(--ink);
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1320px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500;
+      letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-sans); font-weight: 900;
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); letter-spacing: 0; line-height: 1.2;
+      color: var(--ink); margin-bottom: 0.4rem;
+    }
+    .sub { font-size: 0.95rem; color: var(--muted); margin-bottom: 1.5rem; line-height: 1.6; }
+    .note { margin-top: 1rem; font-size: 0.9rem; color: var(--muted); line-height: 1.6;
+      border-top: 1px solid var(--rule); padding-top: 0.75rem; }
+    .note a { color: var(--accent); }
+    .note code { font-family: var(--font-mono); font-size: 0.85em; }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">ARCHITECTURE · 01 / 03</p>
+    <h1>總覽:求職系統架構</h1>
+    <p class="sub">每天由左到右:三個來源 → 評分與閘門 → 履歷 → 信件狀態 → 面試準備。黑色箭頭是你親自做決定的關卡;系統不會代你投遞。</p>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="overview-title overview-desc">
+        <title id="overview-title">總覽:求職系統架構</title>
+        <desc id="overview-desc">求職系統的每日流程:歐洲、台灣與全球遠端三個職缺來源匯入評分與閘門,經你挑選後產生履歷與求職信,你自己投遞後由 morning run 依信件更新狀態,收到面試邀約再進入面試準備;Maus 總管負責排程與監看。</desc>
+        <defs>
+<marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#8a99a7"/></marker>
+<marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2f5d8a"/></marker>
+<marker id="arrow-ink" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#17212b"/></marker>
+<marker id="arrow-muted" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5b6875"/></marker>
+        </defs>
+        <rect width="1280" height="720" fill="#f8fafb"/>
+<path d="M236,126 H256 Q264,126 264,134 V218 Q264,226 272,226 H292" fill="none" stroke="#8a99a7" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M236,262 H292" fill="none" stroke="#8a99a7" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M236,398 H256 Q264,398 264,390 V306 Q264,298 272,298 H292" fill="none" stroke="#8a99a7" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M488,262 H584" fill="none" stroke="#17212b" stroke-width="1.4" marker-end="url(#arrow-ink)"/>
+<path d="M772,262 H860" fill="none" stroke="#17212b" stroke-width="1.4" marker-end="url(#arrow-ink)"/>
+<path d="M1016,262 H1092" fill="none" stroke="#8a99a7" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="494" y="240" width="84" height="16" rx="2" fill="#f8fafb"/><text x="536" y="252.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b" text-anchor="middle">你挑:決定=是</text>
+<rect x="782" y="240" width="68" height="16" rx="2" fill="#f8fafb"/><text x="816" y="252.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b" text-anchor="middle">你自己投遞</text>
+<rect x="782" y="268" width="68" height="16" rx="2" fill="#f8fafb"/><text x="816" y="280.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875" text-anchor="middle">系統不代送</text>
+<rect x="1026" y="240" width="56" height="16" rx="2" fill="#f8fafb"/><text x="1054" y="252.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875" text-anchor="middle">面試邀約</text>
+<rect x="40" y="72" width="196" height="108" rx="8" fill="#f8fafb"/>
+<rect x="40" y="72" width="196" height="108" rx="8" fill="#ffffff" stroke="#5b6875" stroke-width="1"/>
+<rect x="52" y="80" width="44" height="16" rx="3" fill="#ffffff" stroke="#1f8a5b" stroke-width="1"/><text x="74" y="92.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#1f8a5b" text-anchor="middle">已建置</text>
+<text x="52" y="114" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">歐洲搜尋</text>
+<text x="52" y="132" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">daily_pipeline search</text>
+<text x="52" y="147" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">04:00 · DE / NL / IE / UK</text>
+<text x="52" y="162" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">+ freehire</text>
+<rect x="40" y="208" width="196" height="108" rx="8" fill="#f8fafb"/>
+<rect x="40" y="208" width="196" height="108" rx="8" fill="#ffffff" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4"/>
+<rect x="52" y="216" width="44" height="16" rx="3" fill="#ffffff" stroke="#96640a" stroke-width="1"/><text x="74" y="228.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#96640a" text-anchor="middle">規劃中</text>
+<text x="52" y="250" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">Olive 台灣來源</text>
+<text x="52" y="268" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">Yourator API · freehire tw</text>
+<text x="52" y="283" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">04:00 · 104 / Cake 13:00</text>
+<text x="52" y="300" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">104 / Cake 讀你的 Chrome</text>
+<rect x="40" y="344" width="196" height="108" rx="8" fill="#f8fafb"/>
+<rect x="40" y="344" width="196" height="108" rx="8" fill="#ffffff" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4"/>
+<rect x="52" y="352" width="44" height="16" rx="3" fill="#ffffff" stroke="#96640a" stroke-width="1"/><text x="74" y="364.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#96640a" text-anchor="middle">規劃中</text>
+<text x="52" y="386" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">Nomad 全球遠端</text>
+<text x="52" y="404" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">HN Who's Hiring · Himalayas</text>
+<text x="52" y="419" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">RemoteOK …</text>
+<text x="52" y="436" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">只收台灣可遠端的職缺</text>
+<rect x="292" y="190" width="196" height="144" rx="8" fill="#f8fafb"/>
+<rect x="292" y="190" width="196" height="144" rx="8" fill="#ffffff" stroke="#5b6875" stroke-width="1"/>
+<rect x="304" y="198" width="44" height="16" rx="3" fill="#ffffff" stroke="#1f8a5b" stroke-width="1"/><text x="326" y="210.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#1f8a5b" text-anchor="middle">已建置</text>
+<text x="304" y="232" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">Intake 評分與閘門</text>
+<text x="304" y="252" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">去重 → 防護閘門</text>
+<text x="304" y="269" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">德語 · 資格 · JD</text>
+<text x="304" y="286" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">Codex 評分 → Sheet</text>
+<text x="304" y="303" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">每日職缺 / 興趣職缺</text>
+<text x="304" y="320" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">+ Notion</text>
+<rect x="584" y="208" width="188" height="108" rx="8" fill="#f8fafb"/>
+<rect x="584" y="208" width="188" height="108" rx="8" fill="#ffffff" stroke="#5b6875" stroke-width="1"/>
+<rect x="596" y="216" width="44" height="16" rx="3" fill="#ffffff" stroke="#1f8a5b" stroke-width="1"/><text x="618" y="228.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#1f8a5b" text-anchor="middle">已建置</text>
+<text x="596" y="250" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">Jenny 履歷與求職信</text>
+<text x="596" y="268" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">/tailor-cv + /cover-letter</text>
+<text x="596" y="283" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">ATS + Codex review</text>
+<text x="596" y="298" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">→ Google Drive</text>
+<rect x="860" y="196" width="156" height="132" rx="8" fill="#f8fafb"/>
+<rect x="860" y="196" width="156" height="132" rx="8" fill="#ffffff" stroke="#5b6875" stroke-width="1"/>
+<rect x="872" y="204" width="44" height="16" rx="3" fill="#ffffff" stroke="#1f8a5b" stroke-width="1"/><text x="894" y="216.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#1f8a5b" text-anchor="middle">已建置</text>
+<text x="872" y="238" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">Morning run</text>
+<text x="872" y="258" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">信件 → 狀態</text>
+<text x="872" y="273" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">07:30</text>
+<text x="872" y="290" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">Jev 分類信件</text>
+<text x="872" y="307" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">→ 投遞紀錄狀態</text>
+<rect x="1092" y="156" width="148" height="204" rx="10" fill="#f8fafb"/>
+<rect x="1092" y="156" width="148" height="204" rx="10" fill="#eef1f4" stroke="#5b6875" stroke-width="1"/>
+<text x="1104" y="180" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">面試準備</text>
+<text x="1228" y="180" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875" text-anchor="end">部分</text>
+<rect x="1100" y="192" width="132" height="76" rx="8" fill="#f8fafb"/>
+<rect x="1100" y="192" width="132" height="76" rx="8" fill="#ffffff" stroke="#5b6875" stroke-width="1"/>
+<rect x="1112" y="200" width="44" height="16" rx="3" fill="#ffffff" stroke="#1f8a5b" stroke-width="1"/><text x="1134" y="212.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#1f8a5b" text-anchor="middle">已建置</text>
+<text x="1112" y="234" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">預判包</text>
+<text x="1112" y="252" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">/interview-pack</text>
+<rect x="1100" y="276" width="132" height="76" rx="8" fill="#f8fafb"/>
+<rect x="1100" y="276" width="132" height="76" rx="8" fill="rgba(47,93,138,0.12)" stroke="#2f5d8a" stroke-width="1.4" stroke-dasharray="5,4"/>
+<rect x="1112" y="284" width="44" height="16" rx="3" fill="#ffffff" stroke="#96640a" stroke-width="1"/><text x="1134" y="296.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#96640a" text-anchor="middle">規劃中</text>
+<text x="1112" y="318" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#2f5d8a">面試簡報</text>
+<text x="1112" y="336" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">/interview-deck</text>
+<rect x="40" y="500" width="1200" height="100" rx="10" fill="#f8fafb"/>
+<rect x="40" y="500" width="1200" height="100" rx="10" fill="#eef1f4" stroke="#5b6875" stroke-width="1"/>
+<rect x="56" y="516" width="44" height="16" rx="3" fill="#ffffff" stroke="#1f8a5b" stroke-width="1"/><text x="78" y="528.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#1f8a5b" text-anchor="middle">已建置</text>
+<text x="56" y="560" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="14" font-weight="600" fill="#17212b">Maus 總管</text>
+<text x="56" y="582" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">排程並監看上方每一步</text>
+<line x1="312" y1="520" x2="312" y2="580" stroke="#cfd7df" stroke-width="1"/>
+<text x="336" y="542" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">排程</text>
+<text x="336" y="564" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">daily_pipeline</text>
+<text x="336" y="584" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">每天依序跑完上方流程</text>
+<line x1="632" y1="520" x2="632" y2="580" stroke="#cfd7df" stroke-width="1"/>
+<text x="656" y="542" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">watchdog 看門狗</text>
+<rect x="768" y="529" width="44" height="16" rx="3" fill="#ffffff" stroke="#1f8a5b" stroke-width="1"/><text x="790" y="541.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#1f8a5b" text-anchor="middle">剛建置</text>
+<text x="656" y="564" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">06:30 · 09:00 · 13:30 · 18:30</text>
+<text x="656" y="584" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">檢查每段有沒有跑完</text>
+<line x1="952" y1="520" x2="952" y2="580" stroke="#cfd7df" stroke-width="1"/>
+<text x="976" y="542" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">今日摘要</text>
+<text x="976" y="564" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">digest</text>
+<text x="976" y="584" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">每天一份給你的總覽</text>
+<line x1="40" y1="660" x2="1240" y2="660" stroke="#cfd7df" stroke-width="0.8"/>
+<text x="40" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">圖例</text>
+<rect x="112" y="680" width="28" height="16" rx="4" fill="#ffffff" stroke="#5b6875" stroke-width="1"/>
+<text x="148" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">已建置</text>
+<rect x="212" y="680" width="28" height="16" rx="4" fill="#ffffff" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4"/>
+<text x="248" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">規劃中</text>
+<rect x="312" y="680" width="44" height="16" rx="3" fill="#ffffff" stroke="#96640a" stroke-width="1"/><text x="334" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#96640a" text-anchor="middle">規劃中</text>
+<text x="364" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">狀態標籤</text>
+<rect x="440" y="680" width="28" height="16" rx="4" fill="rgba(47,93,138,0.12)" stroke="#2f5d8a" stroke-width="1.4"/>
+<text x="476" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">焦點:下一步</text>
+<path d="M572,688 H600" fill="none" stroke="#17212b" stroke-width="1.4" marker-end="url(#arrow-ink)"/>
+<text x="610" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">你的關卡(人工)</text>
+<path d="M726,688 H754" fill="none" stroke="#8a99a7" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="764" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">自動 / 事件</text>
+      </svg>
+    </div>
+    <p class="note">每週回顧閉環見 <a href="02-weekly-retro.html">02-weekly-retro.html</a>;面試簡報的組成見 <a href="03-interview-deck.html">03-interview-deck.html</a>。</p>
+  </div>
+</body>
+</html>

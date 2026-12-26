@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>每週回顧閉環</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700;900&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --paper: #f8fafb; --paper-2: #eef1f4; --ink: #17212b; --muted: #5b6875;
+      --rule: #cfd7df; --accent: #2f5d8a;
+      --font-sans: 'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif;
+      --font-mono: 'IBM Plex Mono',ui-monospace,monospace;
+    }
+    body {
+      font-family: var(--font-sans); background: var(--paper); color: var(--ink);
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1320px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500;
+      letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-sans); font-weight: 900;
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); letter-spacing: 0; line-height: 1.2;
+      color: var(--ink); margin-bottom: 0.4rem;
+    }
+    .sub { font-size: 0.95rem; color: var(--muted); margin-bottom: 1.5rem; line-height: 1.6; }
+    .note { margin-top: 1rem; font-size: 0.9rem; color: var(--muted); line-height: 1.6;
+      border-top: 1px solid var(--rule); padding-top: 0.75rem; }
+    .note a { color: var(--accent); }
+    .note code { font-family: var(--font-mono); font-size: 0.85em; }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">LOOP · 02 / 03</p>
+    <h1>每週回顧閉環</h1>
+    <p class="sub">每週日自動檢查、提出改進提案;只有你在週一核准的提案才會變成 commit。整圈仍在規劃中,只有部分 lint 規則已存在。</p>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="weekly-retro-title weekly-retro-desc">
+        <title id="weekly-retro-title">每週回顧閉環</title>
+        <desc id="weekly-retro-desc">每週回顧的五步閉環:週日 retro.py 產生指標與 lint 結果,在 Sheet 的 Bot Retro 提出提案,週一由你核准或否決,/retro apply 逐條 commit,下週比較前後指標,變差就自動提回復提案;每個你抓到的錯誤都會變成一條新 lint 規則。</desc>
+        <defs>
+<marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#8a99a7"/></marker>
+<marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2f5d8a"/></marker>
+<marker id="arrow-ink" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#17212b"/></marker>
+<marker id="arrow-muted" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5b6875"/></marker>
+        </defs>
+        <rect width="1280" height="720" fill="#f8fafb"/>
+<path class="ring" d="M680.000 134.965 A248 248 0 0 1 764.025 211.011" fill="none" stroke="#8a99a7" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path class="ring" d="M807.710 340.000 A248 248 0 0 1 768.039 486.995" fill="none" stroke="#8a99a7" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path class="ring" d="M584.000 598.836 A248 248 0 0 1 537.195 598.949" fill="none" stroke="#8a99a7" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path class="ring" d="M352.616 488.000 A248 248 0 0 1 312.235 341.199" fill="none" stroke="#8a99a7" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path class="ring" d="M355.295 212.000 A248 248 0 0 1 438.951 135.549" fill="none" stroke="#8a99a7" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path class="spoke" d="M560.0 168.0 V302.0" fill="none" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-muted)"/>
+<path class="spoke" d="M676.0 314.6 L649.7 323.1" fill="none" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-muted)"/>
+<path class="spoke" d="M657.9 488.0 L595.2 400.9" fill="none" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-muted)"/>
+<path class="spoke" d="M462.1 488.0 L524.8 400.9" fill="none" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-muted)"/>
+<path class="spoke" d="M444.0 314.6 L470.3 323.1" fill="none" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-muted)"/>
+<rect x="440" y="40" width="240" height="128" rx="8" fill="#f8fafb"/>
+<rect x="440" y="40" width="240" height="128" rx="8" fill="#ffffff" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4"/>
+<rect x="452" y="48" width="44" height="16" rx="3" fill="#ffffff" stroke="#96640a" stroke-width="1"/><text x="474" y="60.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#96640a" text-anchor="middle">規劃中</text>
+<rect x="500" y="48" width="92" height="16" rx="3" fill="#ffffff" stroke="#1f8a5b" stroke-width="1"/><text x="546" y="60.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#1f8a5b" text-anchor="middle">lint 部分已有</text>
+<text x="452" y="82" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">① 週日:指標 + 規則 lint</text>
+<text x="452" y="100" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">20:00 · retro.py</text>
+<text x="452" y="117" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">lint:英文 CV 的中文職稱</text>
+<text x="452" y="134" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">求職信缺口句 · &amp; 標題</text>
+<rect x="676" y="212" width="240" height="128" rx="8" fill="#f8fafb"/>
+<rect x="676" y="212" width="240" height="128" rx="8" fill="#ffffff" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4"/>
+<rect x="688" y="220" width="44" height="16" rx="3" fill="#ffffff" stroke="#96640a" stroke-width="1"/><text x="710" y="232.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#96640a" text-anchor="middle">規劃中</text>
+<text x="688" y="254" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">② Sheet「Bot Retro」提案</text>
+<text x="688" y="274" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">只能提案,不能改設定</text>
+<text x="688" y="291" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">每條附指標與要改的檔案</text>
+<rect x="584" y="488" width="240" height="128" rx="8" fill="#f8fafb"/>
+<rect x="584" y="488" width="240" height="128" rx="8" fill="rgba(47,93,138,0.12)" stroke="#2f5d8a" stroke-width="1.4" stroke-dasharray="5,4"/>
+<rect x="596" y="496" width="44" height="16" rx="3" fill="#ffffff" stroke="#96640a" stroke-width="1"/><text x="618" y="508.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#96640a" text-anchor="middle">規劃中</text>
+<rect x="644" y="496" width="20" height="16" rx="3" fill="#17212b"/><text x="654" y="508.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#f8fafb" text-anchor="middle">你</text>
+<text x="596" y="530" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#2f5d8a">③ 週一:你核准 / 否決</text>
+<text x="596" y="550" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">Sheet 下拉選單 或 /retro</text>
+<text x="596" y="567" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">只有核准的提案進到 ④</text>
+<rect x="296" y="488" width="240" height="128" rx="8" fill="#f8fafb"/>
+<rect x="296" y="488" width="240" height="128" rx="8" fill="#ffffff" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4"/>
+<rect x="308" y="496" width="44" height="16" rx="3" fill="#ffffff" stroke="#96640a" stroke-width="1"/><text x="330" y="508.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#96640a" text-anchor="middle">規劃中</text>
+<rect x="356" y="496" width="20" height="16" rx="3" fill="#17212b"/><text x="366" y="508.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#f8fafb" text-anchor="middle">你</text>
+<text x="308" y="530" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">④ /retro apply</text>
+<text x="308" y="550" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">顯示 diff → 你確認</text>
+<text x="308" y="567" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">每條一個 commit,下週一生效</text>
+<rect x="204" y="212" width="240" height="128" rx="8" fill="#f8fafb"/>
+<rect x="204" y="212" width="240" height="128" rx="8" fill="#ffffff" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4"/>
+<rect x="216" y="220" width="44" height="16" rx="3" fill="#ffffff" stroke="#96640a" stroke-width="1"/><text x="238" y="232.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#96640a" text-anchor="middle">規劃中</text>
+<text x="216" y="254" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">⑤ 下週比較前後指標</text>
+<text x="216" y="272" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">before / after</text>
+<text x="216" y="289" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">變差 → 自動提「回復」提案</text>
+<rect x="476" y="308" width="168" height="88" rx="10" fill="#17212b"/>
+<text x="560" y="345" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="14" font-weight="600" fill="#f8fafb" text-anchor="middle">你抓到的每個錯誤</text>
+<text x="560" y="369" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="14" font-weight="600" fill="#f8fafb" text-anchor="middle">→ 一條新 lint 規則</text>
+<line x1="984" y1="64" x2="984" y2="200" stroke="#17212b" stroke-width="2"/>
+<text x="1000" y="78" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">提案永遠不能改的事</text>
+<text x="1000" y="108" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">× 不投遞、不寄信</text>
+<text x="1000" y="130" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">× 不抓 LinkedIn</text>
+<text x="1000" y="152" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">× 不改候選人事實</text>
+<text x="1000" y="192" font-family="'IBM Plex Mono',ui-monospace,monospace" font-size="10" font-weight="400" fill="#5b6875">denylist</text>
+<line x1="40" y1="660" x2="1240" y2="660" stroke="#cfd7df" stroke-width="0.8"/>
+<text x="40" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#17212b">圖例</text>
+<rect x="112" y="680" width="28" height="16" rx="4" fill="#ffffff" stroke="#5b6875" stroke-width="1" stroke-dasharray="5,4"/>
+<text x="148" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">規劃中</text>
+<rect x="212" y="680" width="92" height="16" rx="3" fill="#ffffff" stroke="#1f8a5b" stroke-width="1"/><text x="258" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#1f8a5b" text-anchor="middle">lint 部分已有</text>
+<text x="312" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">已建置部分</text>
+<rect x="400" y="680" width="20" height="16" rx="3" fill="#17212b"/><text x="410" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#f8fafb" text-anchor="middle">你</text>
+<text x="428" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">你的關卡</text>
+<rect x="504" y="680" width="28" height="16" rx="4" fill="rgba(47,93,138,0.12)" stroke="#2f5d8a" stroke-width="1.4"/>
+<text x="540" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">焦點:人工核准</text>
+<path d="M648,688 H676" fill="none" stroke="#8a99a7" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="686" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">每週流程</text>
+<path d="M762,688 H790" fill="none" stroke="#5b6875" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-muted)"/>
+<text x="800" y="692.5" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="500" fill="#5b6875">寫回規則庫</text>
+      </svg>
+    </div>
+    <p class="note">每日流程見 <a href="01-overview.html">01-overview.html</a>。</p>
+  </div>
+</body>
+</html>
