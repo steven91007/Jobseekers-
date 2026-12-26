@@ -10,6 +10,9 @@
 - A result belongs to the work that caused it (placement implies causation).
 - Never state or imply visa status or availability. The contact line gives the candidate's
   location (Germany) only — no relocation note.
+- Contact line links are hyperlinked labels, not raw URLs: `[LinkedIn](…)  |  [GitHub](…)  |
+  [Personal Website](https://steven91007.github.io/)` (assemble_cv.py CONTACT; build_cv.py turns
+  `[text](url)` into a Word hyperlink). Keep the line on one rendered line.
 - Real employer titles never change; only the headline and Summary opening carry the JD title.
 
 ## Business value first
@@ -51,14 +54,15 @@ from `07_job_keywords.json` that the SoT supports should appear once in the JD's
   "end-to-end"/"production-ready" more than once, triads for rhythm.
 - No verb-less tool lists; ≤ 3 numbers and ≤ 1 parenthetical per bullet.
 
-## Length (A4 one page, template v3: 10 pt body, single line height, photo top-right)
+## Length (A4 one page, template v4: 10.5 pt body, single line height, photo top-right, two-column Skills)
 - Bullet ≤ ~225 chars incl. `**` markers → must render in 2 lines (layout check is the judge); bold lead 3–6 words, ending `—**`.
 - Card title line ≤ ~230 chars → 2 lines. Scope line ≤ ~115 chars → 1 line.
 - Summary 400–470 chars incl. markers → ≈ 4 lines; max 3 metrics (a from → to pair is one
   metric; "6 years" in the fixed opening is identity and does not count).
 - Headline: `**<JD TITLE>  |  <AREA>  •  <AREA>**`, caps, fits one line beside the photo.
-- Delta block: 1 scope line + 2 cards × 3 bullets (or 3 cards × 2) = 5–6 bullets.
-- Skills: 6 rows, `**Category:** item · item · item`, each one rendered line; labels are the library's
+- Delta block: 1 scope line + 2 cards × 3 bullets, or 3 cards × 2 bullets = 6 bullets (≤ 19 lines; the user chose airier spacing over a 7th bullet, 2026-11-06).
+- Skills: 6 rows in two columns (3 + 3), `**Category:** item · item · item`, each one rendered HALF line
+  (≈ 52 characters with the label; `$DB fit` is the judge); labels are the library's
   Skills categories (not JD responsibilities), ordered for the JD; items only from that category
   (no new technologies, no methods/soft skills).
 

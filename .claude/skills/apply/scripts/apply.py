@@ -34,7 +34,7 @@ DB = ROOT / "cv" / "profile" / "experience.sqlite"
 APPS = ROOT / "cv" / "applications"
 LETTERS = ROOT / "cv" / "cover_letters"
 LEDGERS = Path(os.environ.get("PIPELINE_DATA") or ROOT / "data" / "pipeline") / "runs"
-TEMPLATE_MD = ROOT / "cv" / "template" / "CV_template_v3.md"
+TEMPLATE_MD = ROOT / "cv" / "template" / "CV_template_v4.md"
 MARK = "<!-- written by .claude/skills/apply/scripts/apply.py summary -->"
 THRESHOLD = 50   # 2026-11-02 calibration: at 60 three of the ten applications the user chose would stop (AIVenture 53, Mapbox 55, Taktile 49)
 for p in (SK / "morning-run" / "scripts", SK / "tailor-cv" / "scripts"):
@@ -97,10 +97,10 @@ def resolve(arg: str) -> tuple[Path, sqlite3.Row | None]:
         row = c.execute("SELECT * FROM applications WHERE jd=? COLLATE NOCASE", (arg,)).fetchone()
         if row:
             return app_path(row["dir"]), row
-        dirs = sorted(APPS.glob(f"*_{arg}_*"), reverse=True)
+        dirs = sorted([*APPS.glob(f"*_{arg}_*"), *APPS.glob(f"*/*_{arg}_*")], key=lambda x: x.name, reverse=True)
         if not dirs:
             sys.exit(f"apply.py: no application for {arg!r} (not a dir, not a JD code in library_db.py status, "
-                     f"no cv/applications/*_{arg}_*)")
+                     f"no cv/applications/[<Country>/]*_{arg}_*)")
         d = pick_dir(dirs[0], rows)
     row = next((r for r in rows if app_path(r["dir"]).resolve() == d.resolve()), None)
     return d, row
@@ -175,8 +175,8 @@ def letter_dir(d: Path, code: str, led: dict) -> Path | None:
     top = d.parent if d.name == "v3_cards" else d
     stem = re.sub(r"^\d{8}_", "", top.name)
     found = []
-    for x in LETTERS.glob("*"):
-        if not x.is_dir():
+    for x in [*LETTERS.glob("*"), *LETTERS.glob("*/*")]:  # flat or cv/cover_letters/<Country>/<dir>
+        if not x.is_dir() or not re.match(r"\d{8}_", x.name):
             continue
         lc = read(x / "letter_check.json")
         kw = ""

@@ -16,6 +16,7 @@ Markdown subset (see references/writing_rules.md):
     - / * bullets   List Bullet
     plain text      Normal
     **bold** *it*   inline runs
+    [text](url)     hyperlink (contact line: LinkedIn / GitHub / Personal Website)
     ---             ignored
 """
 from __future__ import annotations
@@ -31,9 +32,52 @@ from pathlib import Path
 from docx import Document
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
+from docx.text.run import Run
 
 INLINE_RE = re.compile(r"(\*\*[^*]+\*\*|\*[^*]+\*)")
+ZH_FONT = "Microsoft JhengHei"
+ZH_LINE = Pt(13.5)
 COMMENT_RE = re.compile(r"<!--.*?-->")  # R# traceability notes from the writer
+LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")  # [text](url) -> a Word hyperlink showing `text`
+LINK_COLOR = RGBColor(0x1A, 0x52, 0x76)  # template v4 deep blue (headings, links)
+
+
+def _add_hyperlink(paragraph, text: str, url: str, tpl_run_el=None):
+    """Append a w:hyperlink (external relationship) whose run copies `tpl_run_el`'s format,
+    in link blue with an underline. Returns the inner Run."""
+    import copy
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+    from docx.oxml import OxmlElement
+    from docx.text.run import Run
+
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True))
+    if tpl_run_el is not None:
+        el = copy.deepcopy(tpl_run_el)
+        for child in list(el):
+            if not child.tag.endswith("}rPr"):
+                el.remove(child)
+    else:
+        el = OxmlElement("w:r")
+    link.append(el)
+    paragraph._element.append(link)
+    r = Run(el, paragraph)
+    r.text = text
+    r.font.color.rgb = LINK_COLOR
+    r.font.underline = True
+    return r
+
+
+def _plain_with_links(paragraph, text: str, add_plain, tpl_run_el=None) -> None:
+    """Write `text`, turning each [label](url) into a hyperlink and the rest via add_plain(t)."""
+    pos = 0
+    for m in LINK_RE.finditer(text):
+        if m.start() > pos:
+            add_plain(text[pos:m.start()])
+        _add_hyperlink(paragraph, m.group(1), m.group(2), tpl_run_el)
+        pos = m.end()
+    if pos < len(text):
+        add_plain(text[pos:])
 
 
 # ---------------------------------------------------------------- extract ---
@@ -102,7 +146,7 @@ def _add_runs(paragraph, text: str) -> None:
         elif chunk.startswith("*") and chunk.endswith("*"):
             paragraph.add_run(chunk[1:-1]).italic = True
         else:
-            paragraph.add_run(chunk)
+            _plain_with_links(paragraph, chunk, paragraph.add_run)
 
 
 def _style_or(doc, name: str, fallback: str = "Normal") -> str:
@@ -159,13 +203,44 @@ def build(md_path: Path, out_path: Path, template: Path | None) -> None:
     print(f"docx -> {out_path}")
 
 
+class _WordLock:
+    """One Word COM conversion at a time across processes: docx2pdf quits Word when it finishes, which
+    would kill a conversion another parallel pipeline job is running."""
+
+    def __enter__(self):
+        import tempfile
+        import time
+        self.f = open(os.path.join(tempfile.gettempdir(), "cv_word_convert.lock"), "a+")
+        if os.name == "nt":
+            import msvcrt
+            while True:
+                try:
+                    self.f.seek(0)
+                    msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+                    return self
+                except OSError:
+                    time.sleep(0.5)
+        return self
+
+    def __exit__(self, *exc):
+        if os.name == "nt":
+            import msvcrt
+            try:
+                self.f.seek(0)
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+        self.f.close()
+
+
 def to_pdf(docx_path: Path) -> Path:
     pdf_path = docx_path.with_suffix(".pdf")
     if os.name == "nt":
         try:
             from docx2pdf import convert  # Word COM automation
 
-            convert(str(docx_path), str(pdf_path))
+            with _WordLock():
+                convert(str(docx_path), str(pdf_path))
             print(f"pdf  -> {pdf_path} (Word)")
             return pdf_path
         except Exception as exc:  # noqa: BLE001 - fall through to LibreOffice
@@ -185,6 +260,7 @@ def to_pdf(docx_path: Path) -> Path:
 # ------------------------------------------------------------------ patch ---
 
 def _norm(s: str) -> str:
+    s = LINK_RE.sub(r"\1", s)  # a hyperlink matches the docx paragraph by its shown text
     s = s.replace("**", "").replace("\t", " ")
     return re.sub(r"\s+", " ", s).strip().lstrip("•-– ").strip()
 
@@ -192,7 +268,7 @@ def _norm(s: str) -> str:
 BULLET_PREFIX_RE = re.compile(r"^[•\-–]\s*")
 CARD_MARK = "▪ "                       # leads a project-card title (see library_db.CARD_MARK)
 CARD_MARK_FONT = "Segoe UI Symbol"     # Carlito has no ▪; avoid Word's CJK fallback (wide glyph)
-CARD_MARK_COLOR = RGBColor(0x1F, 0x5B, 0x89)  # same blue as the bullet dots
+CARD_MARK_COLOR = RGBColor(0x34, 0x98, 0xDB)  # template v4 sky blue, same as the bullet dots
 
 
 def _set_text(paragraph, text: str) -> None:
@@ -225,8 +301,11 @@ def _set_text(paragraph, text: str) -> None:
         r.text = t
         return r
 
-    for r in paragraph.runs:  # drop old runs, then rebuild
-        r._element.getparent().remove(r._element)
+    for r in paragraph.runs:  # drop old runs (and hyperlinks), then rebuild; a run holding a picture stays (the photo is anchored in the name line)
+        if r._element.find(qn("w:drawing")) is None and r._element.find(qn("w:pict")) is None:
+            r._element.getparent().remove(r._element)
+    for h in paragraph._element.findall(qn("w:hyperlink")):
+        paragraph._element.remove(h)
     if prefix:
         clone(runs[0], prefix)
     for chunk in INLINE_RE.split(text):
@@ -243,9 +322,12 @@ def _set_text(paragraph, text: str) -> None:
             r = clone(bold_tpl or plain_tpl, body)
             r.bold = True
         else:
-            r = clone(plain_tpl, chunk.lstrip("*").rstrip("*") if chunk.startswith("*") else chunk)
-            if bold_tpl is not None and plain_tpl is bold_tpl:
-                r.bold = False
+            def plain(t: str) -> None:
+                r = clone(plain_tpl, t)
+                if bold_tpl is not None and plain_tpl is bold_tpl:
+                    r.bold = False
+            _plain_with_links(paragraph, chunk.lstrip("*").rstrip("*") if chunk.startswith("*") else chunk,
+                              plain, plain_tpl._element)
 
 
 def _table_paragraphs(doc):
@@ -274,7 +356,38 @@ def _find_para(doc, norm_text: str):
     return None
 
 
-def patch(template_docx: Path, template_md: Path, cv_md: Path, out_path: Path) -> None:
+_PPR_AFTER_OVERFLOW = ("topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd", "snapToGrid", "spacing",
+                       "ind", "contextualSpacing", "mirrorIndents", "suppressOverlap", "jc", "textDirection",
+                       "textAlignment", "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr", "sectPr", "pPrChange")
+
+
+def _no_hanging_punct(p) -> None:
+    """Full-width punctuation (，；) at a line end hangs past the right margin by default (Word "allow punctuation to
+    overflow"); the layout check flags that as clipping. w:overflowPunct=0 keeps it inside the text box."""
+    from docx.oxml import OxmlElement
+    ppr = p._element.get_or_add_pPr()
+    el = ppr.find(qn("w:overflowPunct"))
+    if el is None:
+        el = OxmlElement("w:overflowPunct")
+        nxt = next((c for c in ppr if c.tag in {qn("w:" + t) for t in _PPR_AFTER_OVERFLOW}), None)
+        nxt.addprevious(el) if nxt is not None else ppr.append(el)
+    el.set(qn("w:val"), "0")
+
+
+def _zh_typography(doc) -> None:
+    """Chinese CV: one CJK font (without it Word mixes fallback fonts) and exact line heights (its default line height is
+    tall enough to push the page to two). Skips big text and paragraphs holding a picture."""
+    for p in _all_paragraphs(doc):
+        runs = [Run(el, p) for el in p._element.iter(qn("w:r"))]
+        for r in runs:
+            r.font.element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), ZH_FONT)
+        _no_hanging_punct(p)
+        big = any(r.font.size and r.font.size > Pt(12) for r in runs) or (p.style.font.size and p.style.font.size > Pt(12))
+        if not big and not p._element.findall(".//" + qn("w:drawing")):
+            p.paragraph_format.line_spacing = ZH_LINE
+
+
+def patch(template_docx: Path, template_md: Path, cv_md: Path, out_path: Path, zh: bool = False) -> None:
     """Apply the md-level changes (template_md -> cv_md) onto the original .docx.
 
     Leaves untouched paragraphs, tables and styles in place. Matches changed lines
@@ -371,6 +484,8 @@ def patch(template_docx: Path, template_md: Path, cv_md: Path, out_path: Path) -
             anchor = Paragraph(el, anchor._parent)
             _set_text(anchor, n); inserted += 1
 
+    if zh:
+        _zh_typography(doc)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(out_path))
     print(f"patched -> {out_path}  (replaced {replaced}, inserted {inserted}, deleted {deleted})")
@@ -402,6 +517,8 @@ def main(argv: list[str] | None = None) -> int:
     pt.add_argument("--md", required=True, type=Path, help="tailored 03_cv.md")
     pt.add_argument("--out", required=True, type=Path, help="output .docx path")
     pt.add_argument("--pdf", action="store_true")
+    pt.add_argument("--zh", action="store_true", help="Chinese CV: CJK font + exact line height. Patch the built English "
+                    "docx (--template-docx CV.docx --template-md 03_cv.md): its text matches line for line")
 
     ck = sub.add_parser("check", help="render-level layout QC of a built PDF (PyMuPDF)")
     ck.add_argument("--pdf", required=True, type=Path)
@@ -429,7 +546,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "extract":
         extract(args.docx, args.out)
     elif args.cmd == "patch":
-        patch(args.template_docx, args.template_md, args.md, args.out)
+        patch(args.template_docx, args.template_md, args.md, args.out, zh=args.zh)
         if args.pdf:
             to_pdf(args.out)
     else:

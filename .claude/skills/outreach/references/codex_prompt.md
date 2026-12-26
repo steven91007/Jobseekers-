@@ -16,9 +16,9 @@ Source of truth = 03_cv.md (the CV the recruiter holds) + bullet_library.generat
 The draft is a {KIND} to {PERSON} ({RELATION}). It will be sent by a human, never by a tool.
 
 A. FACT-CHECK against 03_cv.md and the SoT, sentence by sentence. Flag: any claim, number or unit the CV does not carry; upgraded wording
-   (stakeholder management → "led the plan"; "Phase 1 proof of concept" → shipped/production; "LLM outage" fallback → general reliability;
-   "structured LLM output" → generic AI; "target users" → users); invented relationship details (how, how long, where they met);
-   invented user feedback, teams, titles or motives; MaterialCheck described beyond phase 1 POC delivered on time, phases 2-3 planned.
+   (stakeholder management → "led the plan"; MaterialCheck phase 1 → phases 2–3 shipped; "LLM outage" fallback → general reliability;
+   "structured LLM output" → generic AI); invented relationship details (how, how long, where they met);
+   invented user feedback, teams, titles or motives; MaterialCheck described beyond phase 1 in production (200+ users), phases 2-3 planned.
 B. TONE AND LENGTH for {KIND}: referral-letter = referrer's voice, third person about the candidate, 200-280 words, two project cards led by
    their title, each mapped to named JD duties, not CV-like; connect-note = first person, <= 300 characters, one concrete hook, no pitch;
    follow-up = <= 120 words, one ask, polite, no pressure; thank-you = <= 150 words, 1-2 specific interview topics only if real.

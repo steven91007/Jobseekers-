@@ -1,13 +1,13 @@
-"""Step 3 of /tailor-cv: assemble 03_cv.md from the v3 template + library picks.
+"""Step 3 of /tailor-cv: assemble 03_cv.md from the v4 template + library picks.
 
     python3 assemble_cv.py --dir <abs $D> --headline "<JD TITLE>  |  <AREA>  •  <AREA>" \
         --country Germany --picks "scope=…;card=…;bullet=…;skill_row=…" [--summary "<line 5>"] [--force]
     python3 assemble_cv.py --jd <Co> [--dir <abs $D>] [--force]
 
-Copies cv/template/CV_template_v3.md (CRLF), sets the headline (L2) and the contact line (L3,
+Copies cv/template/CV_template_v4.md (CRLF), sets the headline (L2) and the contact line (L3,
 "Germany | phone | …"; --country is recorded in the DB only), replaces the Skills rows and the Delta block with
 `library_db.py render --picks … --part all` (verbatim), and keeps the template Summary unless
---summary is given. Everything else in the template stays byte-identical, as the skill requires.
+--summary is given. A Taiwan job (--country Taiwan) gets euro amounts in NT$ (to_twd). Everything else in the template stays byte-identical, as the skill requires.
 
 --jd reads picks, headline, country and dir from the DB (`library_db.py record`) and keeps the
 current Summary line of <dir>/03_cv.md if there is one. Before writing, `library_db.py fit` checks
@@ -17,19 +17,42 @@ every rendered line against the template's measured limits; a line over the limi
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
-TPL = ROOT / "cv" / "template" / "CV_template_v3.md"
+TPL = ROOT / "cv" / "template" / "CV_template_v4.md"
 # The CV contact line (L3: location | phone | email | links) is private: it lives in the gitignored profile, never in
 # this public repo. One line, exactly as it should appear on the CV (hyperlinks as in build_cv.py LINK_RE).
 CONTACT_FILE = ROOT / "cv" / "profile" / "contact_line.txt"
+# A job in Taiwan shows the Taiwan location and phone instead (candidate's rule, 2026-11-04).
+CONTACT_FILE_TW = ROOT / "cv" / "profile" / "contact_line_taiwan.txt"
+TAIWAN = {"taiwan", "tw", "台灣", "臺灣", "taiwan (r.o.c.)", "republic of china"}
 
 
-def contact_line() -> str:
+def is_taiwan(country: str | None) -> bool:
+    return str(country or "").strip().lower() in TAIWAN
+
+
+# A Taiwan job shows euro amounts in New Taiwan dollars (candidate's rule, 2026-11-08: "€7.6B" → "NT$275B").
+# Fixed rate, rounded to 3 significant figures; last market quote ≈ 36.6 (2026-09), forecasts 35–37.5.
+EUR_TWD = 36.2
+EURO_AMOUNT = re.compile(r"€\s?(\d+(?:\.\d+)?)\s?([KMB])\b")
+
+
+def to_twd(text: str) -> str:
+    """'€7.6B' → 'NT$275B', '€25K' → 'NT$905K' (3 significant figures, same unit letter)."""
+    def sub(m: re.Match) -> str:
+        v = float(m.group(1)) * EUR_TWD
+        return f"NT${float(f'{v:.3g}'):g}{m.group(2)}"
+    return re.sub(r"\b([Aa]) (?=NT\$)", r"\1n ", EURO_AMOUNT.sub(sub, text))  # "a €7.6B" → "an NT$275B"
+
+
+def contact_line(country: str | None = None) -> str:
+    CONTACT_FILE = CONTACT_FILE_TW if is_taiwan(country) else globals()["CONTACT_FILE"]
     try:
         line = CONTACT_FILE.read_text(encoding="utf-8").strip()
     except OSError:
@@ -51,7 +74,7 @@ def render(picks: str) -> tuple[list[str], list[str]]:
 def assemble(app_dir: Path, headline: str, country: str, picks: str, summary: str | None) -> Path:
     lines = TPL.read_bytes().decode("utf-8").split("\r\n")
     lines[1] = f"**{headline}**"
-    lines[2] = contact_line()  # candidate is based in Germany; country is kept in the DB, not on the CV
+    lines[2] = contact_line(country)  # Germany line; a Taiwan job gets the Taiwan location + phone
     if summary:
         lines[4] = summary
     skills, delta = render(picks)
@@ -65,6 +88,8 @@ def assemble(app_dir: Path, headline: str, country: str, picks: str, summary: st
     d0 = next(i for i, l in enumerate(lines) if l.startswith("Owns the team"))
     d1 = next(i for i, l in enumerate(lines) if l.startswith("**AI Algorithm Engineer**"))
     lines[d0:d1] = delta
+    if is_taiwan(country):
+        lines = [to_twd(l) for l in lines]
     out = app_dir / "03_cv.md"
     out.write_bytes("\r\n".join(lines).encode("utf-8"))
     return out
