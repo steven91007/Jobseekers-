@@ -16,7 +16,7 @@ were already scored. Only title, date and JD text decide here; German is judged 
 
     python3 indeed.py [--hours 168]          # search and list; writes nothing to the Sheet ("查 Indeed")
     python3 indeed.py --write 1,3 --live     # score jobs 1 and 3 of the last list and add them to 每日職缺
-PIPELINE_INDEED=0 turns the source off in daily_pipeline.py; PIPELINE_INDEED_MODEL and PIPELINE_INDEED_MAX (25 jobs, plus 5 for Australia) tune it.
+The daily run searches once a week (due()). PIPELINE_INDEED=0 turns the source off in daily_pipeline.py, =daily searches every day; PIPELINE_INDEED_MODEL and PIPELINE_INDEED_MAX (25 jobs, plus 5 for Australia) tune it.
 """
 import argparse
 import datetime as dt
@@ -53,6 +53,8 @@ TIMEOUT = 300
 TRIES = 5  # per session, one a minute
 REFUSED = re.compile(r"-32429|rate limit exceeded", re.I)
 SEEN_DAYS = 60
+EVERY, WINDOW = 7, 192  # days between two searches of the daily run; hours one search looks back (a day of overlap)
+WEEK_TRIES = 3  # days a week the daily run may try when Indeed refuses: a refused search costs money too
 REMOTE = re.compile(r"home ?-?office|\bremote\b", re.I)
 DUTCH = r"(?:dutch|nederlands\w*)"
 DUTCH_HARD = re.compile(rf"\b(?:fluen\w+|vloeiend\w*|proficien\w+|native|beheers\w*|excellent|required|must|verplicht\w*|uitstekend\w*)\b"
@@ -264,6 +266,28 @@ def remember(jobs):
     today = score_jobs.today_iso()
     oldest = (dt.date.fromisoformat(today) - dt.timedelta(days=SEEN_DAYS)).isoformat()
     save("indeed_seen.json", {**{k: d for k, d in load_seen().items() if d >= oldest}, **{key(j): today for j in jobs}})
+
+
+def load_runs():
+    """{day: found something} of the daily run's own searches (not of 查 Indeed)."""
+    try:
+        return json.loads((score_jobs.DATA / "indeed_runs.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def due(day):
+    """Is it time for the weekly search? A search that got nothing (rate limit) is tried again the next day."""
+    if os.environ.get("PIPELINE_INDEED") == "daily":
+        return True
+    start = (dt.date.fromisoformat(day) - dt.timedelta(days=EVERY - 1)).isoformat()
+    week = [ok for d, ok in load_runs().items() if start <= d <= day]
+    return not any(week) and len(week) < WEEK_TRIES
+
+
+def ran(day, ok):
+    runs = load_runs()
+    save("indeed_runs.json", dict(sorted({**runs, day: bool(ok) or runs.get(day, False)}.items())[-30:]))
 
 
 def tracked(sheet):
