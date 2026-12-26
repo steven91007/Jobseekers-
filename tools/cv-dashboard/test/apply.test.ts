@@ -102,7 +102,7 @@ describe("Auto apply: fill run", () => {
     expect(run.prompt.startsWith("/job-apply:job-apply https://www.scout24.com/karriere/jobs/engineering/x-1")).toBe(true);
     for (const s of ["NEVER click Submit", "fields.json", "step-01.png", "blocked_captcha", "submitControl"]) expect(run.prompt).toContain(s);
     // standing answers, salary rule and truth rules for generated text
-    for (const s of ['"LinkedIn"', '"No"', '"Male"', "middle option", "enter 0", "at most 120 words", "MaterialCheck (card MC) is a proof of concept", "https://github.com/steven91007", "library_seed.json", "candidate_confirmations.md", "03_cv.md"]) expect(run.prompt).toContain(s);
+    for (const s of ['"LinkedIn"', 'standing_answers.md', "middle option", "enter 0", "at most 120 words", "MaterialCheck (card MC) is a proof of concept", "https://github.com/steven91007", "library_seed.json", "candidate_confirmations.md", "03_cv.md"]) expect(run.prompt).toContain(s);
     const outDir = path.join(dataDir, "apply", "Scout24");
     expect(run.prompt).toContain(path.join(outDir, "CV_ChiYiHsu_Scout24.pdf"));
 

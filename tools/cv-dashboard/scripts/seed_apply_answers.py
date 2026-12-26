@@ -16,6 +16,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+PRIVATE = Path(__file__).resolve().parents[3] / "cv" / "profile" / "standing_answers.md"  # gitignored
+# "private": True → "value" names the row of that file's table that holds the answer
 ANSWERS = [
     {
         "key": "source.how_did_you_hear",
@@ -63,7 +65,8 @@ ANSWERS = [
             "Schwerbehinderung",
             "Do you have a severe disability?",
         ],
-        "value": "No",
+        "value": "Disability / severe-disability disclosure",
+        "private": True,
         "state": "sensitive",
         "sensitivity": "high",
         "source": "candidate 2026-10-31 (fill + remember consent)",
@@ -77,7 +80,8 @@ ANSWERS = [
             "Gender",
             "Geschlecht",
         ],
-        "value": "Male",
+        "value": "Gender",
+        "private": True,
         "state": "sensitive",
         "sensitivity": "high",
         "source": "candidate 2026-10-31 (fill + remember consent)",
@@ -100,6 +104,22 @@ ANSWERS = [
 ]
 
 
+def resolved(answers, path=PRIVATE):
+    """The records with the private values read from the candidate's own file."""
+    rows = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in path.read_text(encoding="utf-8").splitlines()
+            if ln.lstrip().startswith("|")]
+    table = {r[0]: r[1] for r in rows if len(r) >= 2}
+    out = []
+    for rec in answers:
+        rec = dict(rec)
+        if rec.pop("private", False):
+            if not table.get(rec["value"]):
+                sys.exit(f"{path}: no answer for {rec['value']!r}")
+            rec["value"] = table[rec["value"]]
+        out.append(rec)
+    return out
+
+
 def plugin_root() -> Path:
     reg = Path.home() / ".claude" / "plugins" / "installed_plugins.json"
     data = json.loads(reg.read_text(encoding="utf-8"))
@@ -114,7 +134,7 @@ def main() -> None:
     helper = (args.plugin_root or plugin_root()) / "scripts" / "job-apply-store.py"
     base = [sys.executable, "-I", str(helper)] + (["--root", args.root] if args.root else [])
     subprocess.run(base + ["init"], check=True, stdout=subprocess.DEVNULL)
-    for rec in ANSWERS:
+    for rec in resolved(ANSWERS):
         fd, tmp = tempfile.mkstemp(prefix="answer-", suffix=".json")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:

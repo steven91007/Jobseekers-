@@ -318,8 +318,7 @@ FILLING
 ${cover}
 - Standing answers (also in answer memory; source "answers"), for every form:
   - How did you hear about this job → "LinkedIn"; if that is not an option: "Job board", else "Online".
-  - Disability / severe-disability disclosure → "No".
-  - Gender → "Male".
+  - Disability / severe-disability disclosure and Gender → the candidate's answer in ${path.join(REPO_ROOT, "cv/profile/standing_answers.md")} (private; Read it). File or row missing → leave the field empty (source "blank").
   - Data-protection / privacy consent checkbox → tick it.
   - Certificates / additional-documents upload → leave empty.
   - Desired salary: a range or dropdown → pick the middle option; a free number field → enter 0. Never invent a figure.
