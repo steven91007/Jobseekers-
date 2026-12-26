@@ -17,8 +17,19 @@ import threading
 import time
 from pathlib import Path
 
+PARENT_SESSION_VARS = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
+                       "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
+                       "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SSE_PORT"]
 GRACE = 10  # s between SIGTERM and SIGKILL, and for the last read of the pipes
 _LOCK = threading.Lock()  # --parallel CV runs share one heartbeat file
+
+
+def claude_env():
+    """The environment of a headless `claude -p`: without the marks of the Claude session that started us."""
+    env = dict(os.environ)
+    for k in PARENT_SESSION_VARS:
+        env.pop(k, None)
+    return env
 
 
 def data_dir():

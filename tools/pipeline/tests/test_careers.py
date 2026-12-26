@@ -220,7 +220,7 @@ class PipelineOrder(unittest.TestCase):
                               ledger=ledger, sheet=sheet, failures=[], cost=0.0)
         found = {"jobs": run([ashby_job(1)])["jobs"], "errors": ["x: HTTP 404"], "boards": 1, "listed": 1}
         found["jobs"][0]["company"] = "Acme"
-        with mock.patch.dict(os.environ, env), mock.patch.object(dp, "DATA", Path(tmp.name)), mock.patch.object(dp, "step_notion"), \
+        with mock.patch.dict(os.environ, {"PIPELINE_INDEED": "0", **env}), mock.patch.object(dp, "DATA", Path(tmp.name)), mock.patch.object(dp, "step_notion"), \
                 mock.patch.object(dp, "all_ledgers", return_value=[]), mock.patch.object(dp.german_gate, "excluded_keys", return_value=set()), \
                 mock.patch.object(dp.freehire, "search", return_value={"jobs": [], "errors": []}), \
                 mock.patch.object(dp.careers, "search", return_value=found) as search:
@@ -242,8 +242,7 @@ class PipelineOrder(unittest.TestCase):
 
     def test_the_agent_is_told_the_order(self):
         p = dp.search_prompt(48, "known.txt")
-        self.assertLess(p.index("1) company careers pages"), p.index("2) Indeed"))
-        self.assertIn("indeed_url", p)
+        self.assertLess(p.index("1) company careers pages"), p.index("2) every other source"))
 
 
 if __name__ == "__main__":
