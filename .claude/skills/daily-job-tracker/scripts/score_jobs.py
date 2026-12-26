@@ -272,12 +272,21 @@ def page_state(url, final, p, today=None):
     return "ok", ""
 
 
+def is_indeed(url):
+    return bool(re.match(r"https?://(?:[^/?#]*\.)?indeed\.[a-z.]+(?:[/?#:]|$)", url or "", re.I))
+
+
 def fetch_jd(url, timeout=30, retry_wait=10):
     """Plain GET (one retry when rate limited). Returns a JDText: the text (≥ 400 characters) with status ok or
     expired, or an empty JDText with status expired (HTTP 410, closed page) or unreachable (blocked, login wall,
-    404, timeout, too short). None for LinkedIn, which blocks fetching and is not worked around."""
+    404, timeout, too short). None for LinkedIn, which blocks fetching and is not worked around. Indeed is not opened
+    either (robots.txt): its JD came through the connector (indeed.py) and is read from the archive."""
     if re.search(r"linkedin\.com", url or "", re.I):
         return None
+    if is_indeed(url):
+        rec = load_jd(url) or {}
+        return jd_text(rec["text"], posted=rec.get("posted")) if rec.get("text") else \
+            jd_text("", status="unreachable", why="Indeed 頁面不開放程式讀取")
     gdoc = re.match(r"https?://docs\.google\.com/document/d/([\w-]+)", url or "")
     if gdoc:  # a JD the candidate pasted into a shared Google Doc: the /edit page is a JS shell, read the text export
         return _fetch_gdoc(url, gdoc.group(1), timeout)
