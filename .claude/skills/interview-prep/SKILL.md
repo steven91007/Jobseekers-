@@ -105,6 +105,8 @@ Report in ≤ 12 lines: counts per kind, check result, Codex findings fixed, the
 **6 · After the interview** — add each real question: `$DB qa add --jd <Co> --source asked --question "…" --kind …
 --answer "…"`; record how it went: `$DB qa set <id> --outcome "…"` (what landed, what did not). `qa list --jd <Co> --full`
 shows ids. Prep rows (`source=generated`) stay as the starting point for the next application.
+**Interview scheduled** → `/interview-pack <Co>` builds the round-specific 面試預判包 (PPTX + A4 one-pager) from this
+prep, the company research and the invite.
 
 ## Mock mode
 Trigger: "mock interview", "模擬面試", "練習面試", "考我". Needs `$D/10_interview.json` (no file → run steps 0–5 first).

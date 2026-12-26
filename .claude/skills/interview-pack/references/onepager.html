@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>{{TITLE}}</title>
+<!-- A4 one-pager for /interview-pack. render_pack.py fills {{BODY}} and lowers {{SCALE}} until the PDF is one page. -->
+<style>
+  @page { size: A4; margin: 0; }
+  :root { --s: {{SCALE}}; --bg: #F3DCD1; --card: #FFF5F0; --shade: #E8D5CC; --ink: #1D1D1D; --accent: #C86B54; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); }
+  body { width: 210mm; padding: 10mm 11mm 6mm;
+         font-family: "Calibri", "Microsoft JhengHei", "PingFang TC", sans-serif; font-size: calc(9.4pt * var(--s)); line-height: 1.5; }
+  .kicker { color: var(--accent); letter-spacing: .28em; font-size: calc(8.4pt * var(--s)); font-weight: 600; }
+  h1 { margin: 1.5mm 0 1mm; font-family: "Cambria", "Georgia", "Microsoft JhengHei", serif; font-size: calc(22pt * var(--s)); line-height: 1.15; }
+  h1 .role { color: var(--accent); font-style: italic; }
+  .meta { font-weight: 600; font-size: calc(8.8pt * var(--s)); margin-bottom: 2.6mm; }
+  .card { background: var(--card); border: 1.4px solid var(--ink); border-radius: 3mm; padding: 2.2mm 3.4mm 2.4mm; margin-bottom: 2.6mm; }
+  .card h3 { margin: 0 0 1mm; color: var(--accent); font-weight: 600; font-size: calc(9.6pt * var(--s)); }
+  .card p { margin: 0 0 1mm; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3mm; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; }
+  .grid3 > .card, .grid2 > .card { margin-bottom: 2.6mm; }
+  ul { margin: 0; padding-left: 0; list-style: none; }
+  li { padding-left: 1em; text-indent: -1em; margin-bottom: .6mm; }
+  li::before { content: "· "; }
+  .en, i { font-family: "Cambria", "Georgia", serif; font-style: italic; }
+  .kw li { color: var(--accent); }
+  .big { font-size: calc(10pt * var(--s)); font-weight: 600; margin: 0; }
+  .qrow { display: grid; grid-template-columns: 9mm 50mm 1fr; gap: 2mm; align-items: start; padding: 1.1mm 0; border-bottom: 1px solid #d9b9ab; }
+  .qrow:last-child { border-bottom: 0; }
+  .qpill { background: var(--ink); color: #fff; border-radius: 3mm; text-align: center; font-weight: 700; font-size: calc(8pt * var(--s)); padding: .2mm 0; }
+  .shade { background: var(--shade); border-radius: 2mm; padding: 1.6mm 2.4mm; margin-top: 1.2mm; }
+  .warn { color: #6b5a54; font-size: calc(8.4pt * var(--s)); }
+  .foot { text-align: center; color: var(--accent); font-style: italic; font-size: calc(8pt * var(--s)); margin-top: 1mm; }
+</style>
+</head>
+<body>
+{{BODY}}
+</body>
+</html>
