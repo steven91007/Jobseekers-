@@ -145,7 +145,7 @@ def find_app_dir(con: sqlite3.Connection, jd: str) -> Path | None:
     row = con.execute("SELECT dir FROM applications WHERE jd = ? COLLATE NOCASE", (jd,)).fetchone()
     if row and (L.app_path(row["dir"]) / "03_cv.md").exists():
         return L.app_path(row["dir"])
-    for d in sorted((ROOT / "cv" / "applications").glob(f"*_{jd}_*"), reverse=True):
+    for d in sorted(L.glob_dirs(ROOT / "cv" / "applications", f"*_{jd}_*"), key=lambda x: x.name, reverse=True):
         for cand in (d / "v3_cards", d):
             if (cand / "03_cv.md").exists():
                 return cand

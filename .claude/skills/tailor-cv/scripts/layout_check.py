@@ -13,11 +13,16 @@ import re
 from pathlib import Path
 
 A4 = (595.3, 841.9)
-BODY_PT, HEADING_PT = 10.0, 11.0
+# template v4: 10.5 pt body, 10 pt contact line / dates / headline, 11 pt section headings and
+# company names, 12 pt job titles (v3 was 10 / 11)
+BODY_PT, HEADING_PT = 10.5, 11.0
+ALLOWED_PT = (10.0, BODY_PT, HEADING_PT, 12.0)
 TITLE_MIN_PT = 14.0          # the name line may be larger
 UTIL_RANGE = (0.85, 0.98)    # target ≈ 90% page-height utilisation
 HEADING_RE = re.compile(r"^\*\*([A-Z][A-Z &/]+)\*\*$|^([A-Z][A-Z &/]{3,})(?:\s|$)")
 
+
+ZH_HEADINGS = {"專業摘要", "技術專長", "工作經歷", "學歷", "證照", "專案", "語言"}
 
 def _lines(page):
     out = []
@@ -79,7 +84,7 @@ def check(pdf: Path, docx: Path | None = None, md: Path | None = None,
         for s in l["spans"]:
             sz = round(s["size"], 1)
             sizes[sz] = sizes.get(sz, 0) + len(s["text"])
-            if sz not in (BODY_PT, HEADING_PT) and sz < TITLE_MIN_PT:
+            if min(abs(sz - a) for a in ALLOWED_PT) > 0.11 and sz < TITLE_MIN_PT:   # Word renders 10.5 as 10.56
                 odd.append(f"{sz}pt: {s['text'][:40]!r}")
     add("font_sizes", "PASS" if not odd else ("FAIL" if any(float(o.split('pt')[0]) < 9.5 for o in odd) else "WARN"),
         {"chars_by_size": dict(sorted(sizes.items())), "unexpected": odd[:10]})
@@ -121,13 +126,16 @@ def check(pdf: Path, docx: Path | None = None, md: Path | None = None,
 
     # profile line count + bullet geometry for the target role
     texts = [l["text"] for l in lines]
+    def is_heading(t):
+        # a Chinese CV's section titles; "CI 部署至地端" is isupper() too, so Latin capitals only count without CJK
+        return t.strip() in ZH_HEADINGS or (t.isupper() and len(t) > 4 and not re.search(r"[\u4e00-\u9fff]", t))
     def idx(pred, start=0):
         return next((i for i in range(start, len(texts)) if pred(texts[i])), None)
-    ps = idx(lambda t: t.upper().startswith(("PROFESSIONAL PROFILE", "PROFILE", "SUMMARY", "PROFESSIONAL SUMMARY")))
+    ps = idx(lambda t: t.upper().startswith(("PROFESSIONAL PROFILE", "PROFILE", "SUMMARY", "PROFESSIONAL SUMMARY", "專業摘要")))
     if ps is None:
         add("profile_lines", "FAIL", "Profile/Summary heading not found in the rendered text")
     else:
-        pe = idx(lambda t: t.isupper() and len(t) > 4, ps + 1)
+        pe = idx(is_heading, ps + 1)
         n = (pe or ps + 1) - ps - 1
         add("profile_lines", "PASS" if 3 <= n <= 4 else "WARN", f"{n} rendered line(s) (target ≈ 4)")
     rs = idx(lambda t: role_marker in t and "|" in t)   # the role heading, not a Profile mention
@@ -135,15 +143,15 @@ def check(pdf: Path, docx: Path | None = None, md: Path | None = None,
         add("role_bullets", "FAIL", f"role heading containing {role_marker!r} not found in the rendered text")
     else:
         # Delta block = scope line (italic, 1 line) + project cards (bold title + " — " context,
-        # ≤ 2 lines) each followed by 2–3 bullets (≤ 2 lines); 5–6 bullets in total.
+        # ≤ 2 lines) each followed by 2–3 bullets (≤ 2 lines); 5–7 bullets in total (target 6).
         bullets, cards, cur = [], [], None
-        date_only = re.compile(r"^[A-Z][a-z]{2} (19|20)\d\d\s*[–-]\s*(Present|[A-Z][a-z]{2} (19|20)\d\d)$")
+        date_only = re.compile(r"^([A-Z][a-z]{2} (19|20)\d\d|(19|20)\d\d/\d\d)\s*[–-]\s*(Present|至今|[A-Z][a-z]{2} (19|20)\d\d|(19|20)\d\d/\d\d)$")
         for i in range(rs + 1, len(lines)):
             t = texts[i]
             font = " ".join(s["font"] for s in lines[i]["spans"][:2])   # card marker may be its own (non-bold) span
             if date_only.match(t):          # right-aligned date of the role heading
                 continue
-            if t.isupper() and len(t) > 4:  # next section heading
+            if is_heading(t):  # next section heading
                 break
             if "|" in t and "Bold" in font and "—" not in t:   # bold "Role  |  Company" = next block
                 break
@@ -165,7 +173,7 @@ def check(pdf: Path, docx: Path | None = None, md: Path | None = None,
         over = [b for b in bullets if b["lines"] > 2] + [c for c in cards if c["lines"] > 2]
         n_cards = len([c for c in cards if c["title"] != "(scope)"])
         add("role_bullets",
-            "FAIL" if not bullets or over or not 5 <= len(bullets) <= 6 or n_cards not in (0, 2, 3)
+            "FAIL" if not bullets or over or not 5 <= len(bullets) <= 7 or n_cards not in (0, 2, 3)
             else "PASS" if len(xb) <= 1 and len(xc) <= 1 else "WARN",
             {"bullets": len(bullets), "lines_per_bullet": [b["lines"] for b in bullets],
              "cards": [(c["title"], c["lines"]) for c in cards],

@@ -4,7 +4,7 @@
     python3 morning.py jobs [--date D] [--top 5] [--json]          today's new postings (daily pipeline ledger) by fit
     python3 morning.py followups [--date D] [--days 10] [--json]   tracker rows 履歷送出 with no reply > N days
     python3 morning.py inbox --google [--since D] | <mails.json|-> [--json]   classify mails, map, PROPOSE status
-    python3 morning.py calendar --google | <events.json|-> [--date D]        interviews today / this week, link 10_interview.md
+    python3 morning.py calendar --google | <events.json|-> [--date D]        interviews today / this week, link 10_interview.md + 11_pack/
     python3 morning.py since                                        date of the last digest (Gmail look-back start)
     python3 morning.py run [--date D] [--top 5] [--connectors -|F] [--inbox F|--no-gmail] [--calendar F|--no-calendar]
                            [--no-sheet] [--pipeline [--yes]] [--dry] [--out PATH]
@@ -13,9 +13,14 @@
 
 Gmail / Calendar: by default GET-only calls to the Gmail and Calendar APIs through the shared google_auth login
 (gmail.readonly, calendar.readonly); claude.ai connector JSON on stdin is the fallback.
-Read-only everywhere except the digest file: the experience DB is opened with mode=ro, the Google Sheet is read with
+Read-only everywhere except the digest file and `run --apply` (below): the experience DB is opened with mode=ro, the Google Sheet is read with
 the daily-job-tracker's sheets_api.py without ever flushing a write, the pipeline ledger and logs are only read. It never
-sends mail, never creates or answers calendar events, never changes a tracker status — it prints proposals.
+sends mail, never creates or answers calendar events. Tracker statuses are proposals, except with `run --apply`
+(the scheduled run since 2026-11-05, the candidate's choice): proposals Jev is sure of (prob >= --min-prob 0.95, not a
+regex fallback, company sure, mail not older than the application) are written to the Sheet (狀態, 求職過程 line,
+結束追蹤日期 for rejections) and to 最遠關卡 of the linked Notion 投遞紀錄 row; everything else stays a proposal.
+`run --label NAME` (scheduled: 工作投遞) adds that Gmail label to the application mails the inbox kept; nothing is
+removed from the inbox, nothing is sent. It needs the gmail.modify scope and is skipped with a digest note without it.
 The one other write: google_auth.py refreshes ~/.config/ai-job-tracker/google_token.json when the access token expired.
 `--pipeline` (opt-in) first runs `daily_pipeline.py --live --only search`, which appends new jobs to the Sheet tab
 每日職缺 (that pipeline's normal, append-only write); without it the run reads what the 04:00 task already found.
@@ -389,7 +394,8 @@ def tracker_rows() -> list[dict]:
             seen |= keys
             rows.append({"tab": name, "row": r, "company": co, "title": title, "url": url, "status": get("狀態"),
                          "process": get("求職過程"), "date": get("日期"), "end": get("結束追蹤日期"),
-                         "referral_status": get("內推狀態"), "app_dir": get("應用資料夾")})
+                         "referral_status": get("內推狀態"), "app_dir": get("應用資料夾"),
+                         "notion": (S.link(t.cell(r, c["Notion"])) if "Notion" in c else "") or ""})
     return rows
 
 
@@ -648,11 +654,40 @@ ALERT_QUERY_EXCLUDE = ["jobalerts-noreply@linkedin.com", "newsletters-noreply@li
                        "noreply@glassdoor.com", "alert@indeed.com"]
 
 
+# LinkedIn sends three different things (the candidate's split, 2026-11-06):
+#   1 application notifications (jobs-noreply: sent / viewed / "Your application to X at Y" = rejected) → real replies
+#   2 person-to-person messages (InMail, message replies, "X just messaged you")                        → kind "message"
+#   3 job alerts and marketing ("X is hiring", "apply now")                                              → dropped
+LI_MSG_FROM = re.compile(r"\b(inmail-hit-reply|hit-reply|messaging-digest-noreply|messages-noreply)@linkedin\.com", re.I)
+LI_FROM = re.compile(r"@([\w-]+\.)*linkedin\.com", re.I)
+LI_TEMPLATE = re.compile(r"email_jobs_(?:job_)?application_(rejected|viewed)", re.I)   # LinkedIn's own template id
+LI_SENT = re.compile(r"your application was sent to", re.I)
+LI_VIEWED = re.compile(r"your application was viewed", re.I)
+
+
+def li_template(m: dict) -> tuple[str, str] | None:
+    """(kind, phrase) for a LinkedIn application notification, read from LinkedIn's template id / fixed subject —
+    exact, so Jev is not asked (it saw only the boilerplate header and answered 'rejection 0.72')."""
+    if not LI_FROM.search(str(m.get("from") or "")) or LI_MSG_FROM.search(str(m.get("from") or "")):
+        return None
+    subj = str(m.get("subject") or "")
+    t = LI_TEMPLATE.search(str(m.get("body") or "") + " " + str(m.get("snippet") or ""))
+    if t and t.group(1).lower() == "rejected":
+        return "rejection", "linkedin rejected"
+    if (t and t.group(1).lower() == "viewed") or LI_VIEWED.search(subj):
+        return "ack", "linkedin viewed"
+    if LI_SENT.search(subj):
+        return "ack", "linkedin sent"
+    return None
+
+
 def is_job_alert(m: dict) -> bool:
     """Job-board alerts, newsletters and marketing (webinar, event, digest …) → other/newsletter, dropped. Any mail from a job board (LinkedIn, Glassdoor,
     StepStone, Indeed, …) counts as one unless its subject is about the candidate's own application
     (e.g. LinkedIn Easy Apply "Your application was sent to X")."""
     frm, subj = str(m.get("from") or ""), str(m.get("subject") or "")
+    if LI_MSG_FROM.search(frm):
+        return False                      # a person's message: its own kind, never an alert
     if NEWSLETTER_SUBJ.search(subj) and not OWN_APPLICATION.search(subj):
         return True
     return bool(BOARD_FROM.search(frm)) and not OWN_APPLICATION.search(subj)
@@ -758,7 +793,9 @@ def shortlist(m: dict, mp: dict, ctx: MailCtx, regex_hit: dict | None, cap: int 
 
 def jev_text(m: dict) -> str:
     """The body when fetch_gmail read it (snippet ambiguous), else the snippet; cut at a sentence end ≤ TEXT_LIMIT."""
-    t = re.sub(r"\s+", " ", str(m.get("body") or m.get("snippet") or "")).strip()
+    import html
+    t = html.unescape(str(m.get("body") or m.get("snippet") or ""))
+    t = re.sub(r"\s+", " ", re.sub(r"[\u034f\u200b-\u200f\u2060\ufeff\u00ad]", "", t)).strip()   # preheader padding
     if len(t) <= JQ.TEXT_LIMIT:
         return t
     cut = t[: JQ.TEXT_LIMIT]
@@ -824,6 +861,38 @@ def classify_jev(m: dict, mp: dict, ctx: MailCtx, rx: dict | None = None) -> dic
             "fallback": False, "latency": latency, "tokens": tokens, "cached": bool(hitc and tokens == 0 and latency == 0.0)}
 
 
+def classify_li_message(m: dict, mp: dict, ctx: MailCtx, rx: dict) -> dict:
+    """A LinkedIn person-to-person mail → 'message' (or 'other' when Jev says it is not about a job). Never mapped to
+    a tracker row: a message is not a reply on an application. No Jev (regex mode, no content, API error) → message."""
+    base = {**rx, "hit": None, "kind": "message", "phrase": "linkedin message", "prob": None, "fallback": False}
+    if ctx.classifier != "jev" or re.search(r"(messaging-digest|messages)-noreply@", str(m.get("from") or ""), re.I):
+        return base                       # plain DM notifications ("X just messaged you") are never sent to Jev
+    key = f"{m.get('id')}:msg:{JQ.message_version()}" if m.get("id") else None
+    ans = (ctx.cache.get(key) or {}).get("answers") if key else None
+    if ans:
+        ctx.cached += 1
+    else:
+        if ctx.client is None or time.monotonic() > ctx.deadline:
+            return base
+        try:
+            out = ctx.client.system_one({"model": JQ.MODEL, "questions": JQ.message_questions(),
+                                         "state": JQ.state({**m, "from_domain": mp["dom"]}, [], jev_text(m))})
+        except Exception as e:
+            ctx.fallbacks += 1
+            if getattr(e, "transient", False):
+                ctx.client = None
+                ctx.notes.append(f"Jev unavailable ({str(e)[:60]}) — the rest of the inbox used regex.")
+            return base
+        ans = out["answers"]
+        ctx.sent += 1
+        ctx.tokens += (out.get("usage") or {}).get("input_tokens") or 0
+        if key:
+            ctx.cache[key] = {"answers": ans, "candidates": [], "date": str(m.get("date", ""))[:10]}
+    d = JQ.decide_message(ans)
+    return {**base, "kind": d["kind"], "prob": d["prob"],
+            "phrase": f"jev {d['why']} {d['prob']:.2f}" if d["prob"] is not None else "linkedin message"}
+
+
 def inbox(mails: list[dict], rows: list[dict], con: sqlite3.Connection, classifier: str = "regex", client=None,
           ctx: MailCtx | None = None) -> list[dict]:
     """Classify, map, PROPOSE. classifier='jev' needs a jev_client.Client; board alerts are still dropped by the
@@ -840,7 +909,12 @@ def inbox(mails: list[dict], rows: list[dict], con: sqlite3.Connection, classifi
             continue
         if registrable(mp["dom"]) in CONSUMER_DOMAINS and not rx["hit"]:
             continue                      # private mail naming no tracker company: never sent
-        if DM_RE.search(m.get("subject") or ""):
+        lt = li_template(m)
+        if LI_MSG_FROM.search(m.get("from") or ""):
+            r = classify_li_message(m, mp, ctx, rx)
+        elif lt:
+            r = {**rx, "kind": lt[0], "phrase": lt[1], "prob": 1.0, "fallback": False}
+        elif DM_RE.search(m.get("subject") or ""):
             r = {**rx, "kind": "other", "phrase": "message notification"}
         elif ctx.classifier == "jev":
             r = classify_jev(m, mp, ctx, rx)
@@ -853,26 +927,293 @@ def inbox(mails: list[dict], rows: list[dict], con: sqlite3.Connection, classifi
         hit, role_note = refine_row(hit, mp["text"], m.get("subject") or "", rows)
         a = app_for(hit["company"], ctx.apps) if hit else None
         status = hit.get("status", "") if hit else ""
-        if kind == "review":
+        if kind == "message":
+            new, note = None, "recruiter message — answer on LinkedIn"
+        elif kind == "review":
             new, note = None, f"needs review ({r['phrase']})"
         else:
             new, note = propose(kind, status) if hit else (None, "no matching application — check by hand")
-        if cj.get("band") == "review" and cj.get("name"):
+        if cj.get("band") == "review" and cj.get("name") and kind != "message" and not lt:
             new, note = None, f"company unsure: {cj['name']} ({cj['prob'] if cj['prob'] is None else round(cj['prob'], 2)}) — check by hand"
-        if role_note:   # same company, a role the tracker does not have (Bosch PhD mail vs the Bosch Österreich row)
+        if role_note and kind != "message":   # same company, a role the tracker does not have (Bosch PhD mail vs the Bosch Österreich row)
             new, note = None, role_note
         out.append({"id": m.get("id"), "date": str(m.get("date") or "")[:10], "from": mp["from"], "subject": m.get("subject"),
                     "kind": kind, "phrase": r["phrase"], "company": hit["company"] if hit else None,
                     "title": hit.get("title") if hit else None, "jd": a["jd"] if a else None,
                     "tab": hit.get("tab") if hit else None, "row": hit.get("row") if hit else None,
                     "status": status, "proposed_status": new, "note": note, "via_ats": mp["via_ats"],
-                    "classifier": "regex↩" if r.get("fallback") else ("jev" if ctx.classifier == "jev" and r["phrase"].startswith("jev") else "regex"),
+                    "prob": r.get("prob") if not r.get("fallback") else None,
+                    "sent": (lambda d: d.isoformat() if d else None)(
+                        contact_dates(hit.get("process", ""), hit.get("date", ""), dt.datetime.now(TZ).date())["sent"]) if hit else None,
+                    "notion": hit.get("notion", "") if hit else "",
+                    "classifier": "regex↩" if r.get("fallback") else "linkedin" if r["phrase"].startswith("linkedin") else
+                    ("jev" if ctx.classifier == "jev" and r["phrase"].startswith("jev") else "regex"),
                     "company_unsure": cj.get("name") if cj.get("band") == "review" else None})
     if ctx.classifier == "jev":
         if ctx.cache:
             save_jev_cache(ctx.cache_path, ctx.cache)
         ctx.notes.insert(0, f"Jev: {ctx.sent} calls · {ctx.cached} cached · {ctx.fallbacks} regex fallbacks · {ctx.tokens} tokens")
     return out
+
+
+# ---- stale: close applications nobody answered (ai-job-search /outcome stale) --------------------
+STALE_CLOSE_DAYS = 60
+
+
+def stale_rows(today: dt.date, rows: list[dict], con: sqlite3.Connection, days: int = STALE_CLOSE_DAYS) -> list[dict]:
+    """履歷送出 rows with no 結束追蹤日期, no reply logged and no contact (sent, follow-up, outreach) for > `days`,
+    oldest first. The same clock as `followups`."""
+    fu = followups(today, rows, con, days=days, stale=10 ** 6)
+    return sorted(fu["due"], key=lambda r: -r["age"])
+
+
+def close_plan(stale: list[dict], pick: str, today: dt.date) -> list[dict]:
+    """--close all | 1,3 | 2-5 → the rows to close (numbers as listed)."""
+    if pick.strip().lower() == "all":
+        chosen = list(range(1, len(stale) + 1))
+    else:
+        chosen = []
+        for part in pick.split(","):
+            a, _, b = part.strip().partition("-")
+            if a.isdigit():
+                chosen += list(range(int(a), int(b) + 1)) if b.isdigit() else [int(a)]
+    return [{"tab": stale[i - 1]["tab"], "row": stale[i - 1]["row"], "company": stale[i - 1]["company"], "end": today.isoformat(),
+             "line": f"{today:%m/%d} 無回應,結束追蹤(上次聯絡 {stale[i - 1]['last_contact']},{stale[i - 1]['age']} 天沒有消息)"}
+            for i in dict.fromkeys(chosen) if 1 <= i <= len(stale)]
+
+
+# ---- calibrate: do the scores predict interviews? (read-only) ------------------------------------
+FIT_BANDS = ((70, "fit ≥ 70 %"), (60, "fit 60–69 %"), (50, "fit 50–59 %"), (0, "fit < 50 %"))
+CODEX_BANDS = ((8, "Codex 8–10"), (5, "Codex 5–7"), (1, "Codex 1–4"))
+APPS_DIR = REPO / "cv" / "applications"
+
+
+def outcome_of(status: str) -> str | None:
+    """interview (a 第N關面試 or an offer: the furthest stage stays after a rejection), rejected, waiting (sent, no
+    answer), or None (not sent: 準備中, empty, 不考慮)."""
+    s = (status or "").strip()
+    if STAGE_RE.search(s) or "offer" in s.casefold():
+        return "interview"
+    if s == "被拒絕":
+        return "rejected"
+    if s == SENT_STATUS:
+        return "waiting"
+    return None
+
+
+def _words(s: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", (s or "").casefold()) if len(w) > 2}
+
+
+def find_jd(row: dict, apps: list[dict]) -> Path | None:
+    """jd.md of a tracker row: its 應用資料夾, else the DB application of the same company and closest title, else a
+    cv/applications/**/<date>_<Company>_<Role>/ folder of that company. A DB dir may point at a sub-folder (v3_cards)."""
+    cands = []
+    if row.get("app_dir"):
+        p = Path(row["app_dir"].strip())
+        cands.append(p if p.is_absolute() else REPO / p)
+    same = [a for a in apps if norm_co(a["company"]) and norm_co(a["company"]) == norm_co(row["company"])]
+    same.sort(key=lambda a: -len(_words(a["title"]) & _words(row["title"])))
+    cands += [Path(a["dir"]) for a in same if a.get("dir")]
+    for p in cands:
+        for q in (p, p.parent):
+            if (q / "jd.md").exists():
+                return q / "jd.md"
+    co = norm_co(row["company"])
+    hits = [p for p in APPS_DIR.glob("**/jd.md") if co and co in norm_co(p.parent.name)]
+    hits.sort(key=lambda p: -len(_words(p.parent.name.replace("-", " ")) & _words(row["title"])))
+    return hits[0] if hits else None
+
+
+def band_of(value, bands) -> str | None:
+    if value is None:
+        return None
+    return next(label for floor, label in bands if value >= floor)
+
+
+def calibrate(rows: list[dict], con: sqlite3.Connection, today: dt.date, scores: dict, min_age: int = 14) -> dict:
+    """Per fit % band and per Codex score band: how many sent applications reached an interview. A row still
+    waiting that was sent less than `min_age` days ago is left out (too early to count as silence)."""
+    apps = applications(con)
+    sys.path.insert(0, str(TRACKER))
+    import score_jobs
+    out_rows, skipped_recent, not_sent = [], 0, 0
+    for r in rows:
+        oc = outcome_of(r.get("status"))
+        if oc is None:
+            not_sent += 1
+            continue
+        sent = contact_dates(r.get("process"), r.get("date"), today)["sent"]
+        if oc == "waiting" and sent and (today - sent).days < min_age:
+            skipped_recent += 1
+            continue
+        jd = find_jd(r, apps)
+        f = fit(jd.read_text(encoding="utf-8"), con)["fit"] if jd else None
+        hit = scores.get(score_jobs.url_key(r["url"])) if r.get("url") else None
+        out_rows.append({"company": r["company"], "title": r["title"], "status": r.get("status"), "outcome": oc,
+                         "sent": sent.isoformat() if sent else None, "fit": f, "codex": (hit or {}).get("score"),
+                         "jd": str(jd.relative_to(REPO)) if jd else None})
+
+    def table(key, bands):
+        t = []
+        for _, label in bands:
+            xs = [x for x in out_rows if band_of(x[key], bands) == label]
+            n, iv = len(xs), sum(x["outcome"] == "interview" for x in xs)
+            t.append({"band": label, "n": n, "interview": iv, "rejected": sum(x["outcome"] == "rejected" for x in xs),
+                      "waiting": sum(x["outcome"] == "waiting" for x in xs), "rate": round(100 * iv / n) if n else None})
+        t.append({"band": "no value", "n": sum(x[key] is None for x in out_rows),
+                  "interview": sum(x[key] is None and x["outcome"] == "interview" for x in out_rows)})
+        return t
+
+    def split(key, floor):
+        hi = [x for x in out_rows if x[key] is not None and x[key] >= floor]
+        lo = [x for x in out_rows if x[key] is not None and x[key] < floor]
+        rate = lambda xs: (sum(x["outcome"] == "interview" for x in xs), len(xs))
+        return {"floor": floor, "above": rate(hi), "below": rate(lo)}
+
+    return {"date": today.isoformat(), "counted": len(out_rows), "not_sent": not_sent, "too_recent": skipped_recent,
+            "min_age": min_age, "fit": table("fit", FIT_BANDS), "codex": table("codex", CODEX_BANDS),
+            "fit_gate": split("fit", 50), "codex_gate": split("codex", 8), "rows": out_rows}
+
+
+def print_calibrate(c: dict) -> None:
+    pct = lambda a, b: f"{round(100 * a / b)} % ({a}/{b})" if b else "—"
+    print(f"Calibration {c['date']} · {c['counted']} sent applications counted · {c['not_sent']} not sent · "
+          f"{c['too_recent']} sent < {c['min_age']} d ago left out")
+    iv = sum(x["outcome"] == "interview" for x in c["rows"])
+    print(f"All counted: interview {pct(iv, c['counted'])} · rejected {sum(x['outcome'] == 'rejected' for x in c['rows'])} · "
+          f"waiting {sum(x['outcome'] == 'waiting' for x in c['rows'])}")
+    for name in ("fit", "codex"):
+        print(f"\n{'band':<14}{'sent':>6}{'interview':>11}{'rejected':>10}{'waiting':>9}  interview rate")
+        for t in c[name]:
+            if t["band"] == "no value":
+                print(f"{'(no value)':<14}{t['n']:>6}{t['interview']:>11}")
+            else:
+                print(f"{t['band']:<14}{t['n']:>6}{t['interview']:>11}{t['rejected']:>10}{t['waiting']:>9}  "
+                      + pct(t["interview"], t["n"]))
+    fg, cg = c["fit_gate"], c["codex_gate"]
+    print(f"\n/apply fit gate {fg['floor']} %: at or above {pct(*fg['above'])} · below {pct(*fg['below'])}")
+    print(f"Codex 'apply' band (≥ {cg['floor']}): at or above {pct(*cg['above'])} · below {pct(*cg['below'])}")
+    print("Rate = interviews / sent. Small n: read the counts, not the percentages.")
+
+
+# ---- auto-apply (opt-in: run --apply) -----------------------------------------------------------
+AUTO_MIN_PROB = 0.95
+NOTION_TOOLS = ["ToolSearch", "mcp__plugin_Notion_notion__notion-update-page", "mcp__plugin_Notion_notion__notion-fetch"]
+
+
+def auto_reason(m: dict, min_prob: float = AUTO_MIN_PROB) -> str | None:
+    """None = this proposal may be written without asking; else why not (references/inbox_rules.md "Auto-apply")."""
+    if not m.get("proposed_status") or not m.get("tab") or not m.get("row"):
+        return "no proposal on a tracker row"
+    if "offer" in str(m["proposed_status"]).casefold():
+        return "offer: you record it yourself (an offer is never written unattended)"
+    if m.get("classifier") not in ("jev", "linkedin") or m.get("prob") is None:
+        return "not a Jev answer (regex)"
+    if m["prob"] < min_prob:
+        return f"Jev {m['prob']:.2f} < {min_prob:.2f}"
+    if m.get("company_unsure"):
+        return "company unsure"
+    if not m.get("sent"):
+        return "no sent date on the row"
+    if m["date"] < m["sent"]:
+        return f"mail {m['date']} is older than the application ({m['sent']})"
+    return None
+
+
+def plan_rank(status: str) -> tuple:
+    """Which of several agreeing proposals for one row to write: a rejection, else the furthest stage."""
+    sys.path.insert(0, str(TRACKER))
+    import sheets_api as S
+    return (1, 0) if status in S.FINAL_STATUSES else (0, S.stage_rank(status) or 0)
+
+
+def auto_plan(mails: list[dict], min_prob: float = AUTO_MIN_PROB) -> tuple[list[dict], list[dict]]:
+    """(rows to write — one per tracker row, held back with m['auto_skip'] set). Per row: mails that disagree
+    (a rejection and an interview or offer) are all held for the candidate; otherwise the rejection or the furthest
+    stage is written (newest mail on a tie) and the other mails show which status covered them."""
+    groups, held = {}, []
+    for m in sorted((m for m in mails if m.get("proposed_status")), key=lambda m: m["date"], reverse=True):
+        why = auto_reason(m, min_prob)
+        if why:
+            m["auto_skip"] = why
+            held.append(m)
+        else:
+            groups.setdefault((m.get("tab"), m.get("row")), []).append(m)
+    todo = []
+    for ms in groups.values():
+        kinds = {m.get("kind") for m in ms}
+        if "rejection" in kinds and kinds & {"interview", "offer"}:
+            for m in ms:
+                m["auto_skip"] = "conflicting mails for this row (rejection and interview): check by hand"
+                held.append(m)
+            continue
+        pick = max(ms, key=lambda m: (plan_rank(m["proposed_status"]), m["date"]))
+        for m in ms:
+            if m is not pick:
+                m["applied"] = pick["proposed_status"]     # another mail about the same row
+        todo.append(pick)
+    return todo, held
+
+
+def auto_apply(mails: list[dict], min_prob: float = AUTO_MIN_PROB, backend=None, notion=None) -> dict:
+    """Write the eligible proposals: Sheet 狀態 + 求職過程 line + 結束追蹤日期 (rejections), then 最遠關卡 on the Notion
+    投遞紀錄 row when the tracker row links one. Marks m['applied']; a failed write leaves the proposal pending."""
+    todo, held = auto_plan(mails, min_prob)
+    res = {"applied": [], "held": held, "errors": []}
+    if not todo:
+        return res
+    if backend is None:
+        sys.path.insert(0, str(TRACKER))
+        import sheets_api as S
+        backend = S.Backend.from_config()
+    body = [{"tab": m["tab"], "row": m["row"], "company": m["company"], "status": m["proposed_status"],
+             "line": f"{m['date'][5:7]}/{m['date'][8:10]} {m['proposed_status']} (信件自動判讀 "
+                     + ("LinkedIn 通知" if m["classifier"] == "linkedin" else f"Jev {m['prob']:.2f}") + f": {m['kind']})",
+             "end": m["date"] if m["proposed_status"] == "被拒絕" else None} for m in todo]
+    try:
+        out = backend.call("status_rows", {"rows": body})
+    except Exception as e:
+        res["errors"].append(f"Sheet not written ({str(e)[:120]})")
+        return res
+    done = {(u["tab"], u["row"]) for u in out["updated"]}
+    for x in out["skipped"]:
+        res["errors"].append(f"{x.get('company')}: {x['why']}")
+    for m in todo:
+        if (m["tab"], m["row"]) in done or any(u["row"] == m["row"] and u["company"] == m["company"] for u in out["updated"]):
+            m["applied"] = m["proposed_status"]
+            res["applied"].append(m)
+        else:
+            m["auto_skip"] = "Sheet row not written"
+    pages = [m for m in res["applied"] if m.get("notion")]
+    if pages:
+        try:
+            (notion or notion_status)(pages)
+        except Exception as e:
+            res["errors"].append(f"Notion 投遞紀錄 not updated for {', '.join(m['company'] for m in pages)} ({str(e)[:120]})")
+    return res
+
+
+def notion_status(pages: list[dict]) -> None:
+    """最遠關卡 on the linked 投遞紀錄 pages, through headless Claude + the Notion plugin (as the daily pipeline does)."""
+    sys.path.insert(0, str(TRACKER))
+    import daily_pipeline as DP
+    items = [{"page_url": m["notion"], "company": m["company"], "最遠關卡": m["proposed_status"],
+              "note": f"{m['date']} {m['proposed_status']} (mail, Jev {m['prob']:.2f})"} for m in pages]
+    prompt = f"""Update these pages of the Notion database 投遞紀錄. For each item: notion-fetch page_url, check that its 公司
+property matches "company" (if not, do not write: ok false), then notion-update-page (update_properties): set
+最遠關卡 to the given value, and append the note as a new line to the existing 備註 text (keep what is there).
+Change nothing else and touch no other page.
+
+{json.dumps(items, ensure_ascii=False, indent=1)}
+
+End with ONE fenced ```json block: {{"results": [{{"page_url": "<url>", "ok": true, "error": ""}}]}}"""
+    day = dt.datetime.now(TZ).date().isoformat()
+    (PIPE_DATA / "logs").mkdir(parents=True, exist_ok=True)
+    out, _ = DP.run_claude(prompt, NOTION_TOOLS, "morning_notion_status", lambda s_: print(s_, file=sys.stderr), day, timeout=600)
+    bad = [r for r in out.get("results", []) if not r.get("ok")]
+    if bad or len(out.get("results", [])) < len(items):
+        raise RuntimeError("; ".join(f"{r.get('page_url')}: {r.get('error')}" for r in bad) or "missing results")
 
 
 def jev_client_or_none(debug: bool = False):
@@ -902,6 +1243,43 @@ def google_http(kind: str):
     if RO_SCOPES[kind] not in (tok.get("scopes") or []):
         raise RuntimeError(f"Google token has no {RO_SCOPES[kind].rsplit('/', 1)[1]} scope (google_auth.py SCOPES + --auth)")
     return google_auth.Http()
+
+
+LABEL_KINDS = {"ack", "rejection", "interview", "request", "offer", "review"}
+
+
+def label_mails(mails: list[dict], name: str, http=None, kinds: set[str] | None = None) -> str:
+    """Add the Gmail label `name` (created when missing) to the application mails the inbox kept — nothing is removed:
+    the mails stay in the inbox, unread state untouched. Needs the gmail.modify scope (google_auth.py --auth).
+    Returns a one-line note for the digest ('' when there was nothing to do)."""
+    ids = sorted({m["id"] for m in mails if m.get("id") and m["kind"] in (kinds or LABEL_KINDS)})
+    if not ids:
+        return ""
+    if http is None:
+        sys.path.insert(0, str(TRACKER))
+        import google_auth
+        if google_auth.GMAIL_MODIFY not in google_auth.granted_scopes():
+            return (f"Gmail label {name}: not applied — the Google login has no gmail.modify scope yet; run "
+                    "`python3 .claude/skills/daily-job-tracker/scripts/google_auth.py --auth` once.")
+        http = google_auth.Http()
+    base = GMAIL.rsplit("/", 1)[0]
+    lid = next((x["id"] for x in http.request("GET", f"{base}/labels").get("labels", []) if x.get("name") == name), None)
+    if not lid:
+        lid = http.request("POST", f"{base}/labels", {"name": name, "labelListVisibility": "labelShow",
+                                                      "messageListVisibility": "show"})["id"]
+    have, token = set(), None   # ids that carry the label already are skipped: no write when nothing is new
+    while True:
+        import urllib.parse
+        page = http.request("GET", f"{GMAIL}?" + urllib.parse.urlencode({"labelIds": lid, "maxResults": 500,
+                                                                         **({"pageToken": token} if token else {})}))
+        have |= {m["id"] for m in page.get("messages", [])}
+        token = page.get("nextPageToken")
+        if not token:
+            break
+    new = [i for i in ids if i not in have]
+    for k in range(0, len(new), 1000):
+        http.request("POST", f"{GMAIL}/batchModify", {"ids": new[k:k + 1000], "addLabelIds": [lid]})
+    return f"Gmail label {name}: {len(new)} mail(s) added ({len(ids) - len(new)} already labelled)." if new else ""
 
 
 def gmail_query(start: dt.date, rows: list[dict]) -> str:
@@ -938,7 +1316,7 @@ def body_text(payload: dict, limit: int = 1500) -> str:
 
 def fetch_gmail(start: dt.date, rows: list[dict], max_n: int = 200) -> list[dict]:
     """messages.list (q) + messages.get format=metadata (From, Subject, Date, Auto-Submitted + snippet). format=full only
-    for a kept mail whose snippet does not classify. Read-only: no modify / labels / drafts."""
+    for a kept mail whose snippet does not classify. Read-only: no modify / drafts (the one Gmail write is label_mails, opt-in with run --label)."""
     import urllib.parse
     http = google_http("gmail")
     ids, token = [], None
@@ -1026,10 +1404,15 @@ def calendar(events: list[dict], today: dt.date, rows: list[dict], con: sqlite3.
         a = app_for(co, apps) if co else None
         d = interview_dir(a)
         prep = d / "10_interview.md" if d and (d / "10_interview.md").exists() else None
+        # /interview-pack output: newest one-pager under $D/11_pack/<round>/
+        packs = sorted(d.glob("11_pack/*/面試預判包-*-OnePager-A4.pdf"), key=lambda p: p.stat().st_mtime) if d else []
+        pack = packs[-1] if packs else None
+        name = a["jd"] if a else (co or "<Co>")
         item = {"start": start.strftime("%a %m-%d %H:%M"), "summary": e.get("summary"), "company": co,
                 "jd": a["jd"] if a else None,
                 "prep": str(prep.relative_to(REPO)) if prep else None,
-                "suggest": None if prep else f"/interview-prep {a['jd'] if a else (co or '<Co>')}"}
+                "pack": str(pack.parent.relative_to(REPO)) if pack else None,
+                "suggest": None if prep and pack else f"/interview-pack {name}" if prep else f"/interview-prep {name}"}
         out["today" if start.date() == today else "week"].append(item)
     return out
 
@@ -1043,6 +1426,29 @@ def since(today: dt.date) -> dt.date:
 def cell(s, n=40) -> str:
     s = re.sub(r"\s+", " ", str(s or "")).replace("|", "/")
     return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def pipeline_status_line(today: dt.date) -> str:
+    """One line from the last night's pipeline run + the watchdog's open alerts (tools/pipeline/watchdog.py).
+    Empty when there is nothing to report besides a normal run."""
+    try:
+        led = json.loads((PIPE_DATA / "runs" / f"{today.isoformat()}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        led = None
+    try:
+        open_alerts = json.loads((PIPE_DATA / "alerts" / f"{today.isoformat()}.json").read_text(encoding="utf-8")).get("open") or []
+    except (OSError, ValueError):
+        open_alerts = []
+    parts = []
+    if led is None:
+        parts.append("no pipeline run today")
+    else:
+        fails = len(led.get("failures") or [])
+        if fails:
+            parts.append(f"pipeline ${led.get('cost_usd', 0):.0f}, {fails} failures (see 今日摘要)")
+    if open_alerts:
+        parts.append("⚠️ " + " · ".join(a.get("msg", "") for a in open_alerts[:2]))
+    return "; ".join(parts)
 
 
 def digest(today: dt.date, jobs: dict, fu: dict | None, mails: list[dict] | None, cal: dict | None,
@@ -1063,20 +1469,31 @@ def digest(today: dt.date, jobs: dict, fu: dict | None, mails: list[dict] | None
     elif not mails:
         L_.append("- No recruiter / ATS mail since the last run.")
     else:
+        msgs = [m for m in mails if m["kind"] == "message"]
+        mails = [m for m in mails if m["kind"] != "message"]
+        if not mails:
+            L_.append("- No application mail since the last run.")
         for m in mails[:6]:
-            prop = f" → PROPOSE 狀態 **{m['proposed_status']}**" if m["proposed_status"] else ""
+            prop = (f" → APPLIED 狀態 **{m['applied']}**" if m.get("applied") else
+                    f" → PROPOSE 狀態 **{m['proposed_status']}**" + (f" [not auto: {m['auto_skip']}]" if m.get("auto_skip") else "")) \
+                if m["proposed_status"] else ""
             L_.append(f"- {m['date']} [{m.get('classifier', 'regex')}] {m['kind']} «{cell(m['phrase'], 26)}»: "
                       f"{cell(m['company'] or m.get('company_unsure') or m['from'], 24)} — {cell(m['subject'], 36)}{prop}"
-                      f"{' (' + m['note'] + ')' if m['note'] else ''}")
+                      f"{' (' + m['note'] + ')' if m['note'] and not m.get('applied') else ''}")
         if len(mails) > 6:
             L_.append(f"- … {len(mails) - 6} more (`morning.py inbox` for all)")
+        if msgs:
+            who = list(dict.fromkeys(re.sub(r"\s*(via LinkedIn)?\s*<.*", "", m["from"]).strip('" ') for m in msgs))
+            L_.append(f"- LinkedIn messages ({len(msgs)}, not application replies): " + ", ".join(cell(w, 18) for w in who[:5])
+                      + (f" +{len(who) - 5}" if len(who) > 5 else "") + " — answer on LinkedIn.")
     if older:
         grp = {}
-        for m in older:
+        for m in [m for m in older if not m.get("applied")]:
             grp.setdefault((m["company"], m["kind"], m["proposed_status"]), []).append(m)
-        L_.append(f"- Older mail ({STALE_DAYS} d), proposal not applied: " + "; ".join(
-            f"{cell(c, 20)} {k}{' ×' + str(len(v)) if len(v) > 1 else ''} → **{p}**" for (c, k, p), v in grp.items())
-            + f" (`morning.py inbox --google --since {(today - dt.timedelta(days=STALE_DAYS)).isoformat()}`)")
+        if grp:
+            L_.append(f"- Older mail ({STALE_DAYS} d), proposal not applied: " + "; ".join(
+                f"{cell(c, 20)} {k}{' ×' + str(len(v)) if len(v) > 1 else ''} → **{p}**" for (c, k, p), v in grp.items())
+                + f" (`morning.py inbox --google --since {(today - dt.timedelta(days=STALE_DAYS)).isoformat()}`)")
     L_.append("")
     L_.append("## Interviews")
     if cal is None:
@@ -1087,7 +1504,8 @@ def digest(today: dt.date, jobs: dict, fu: dict | None, mails: list[dict] | None
         for when, items in (("today", cal["today"]), ("this week", cal["week"])):
             for i in items[:4]:
                 L_.append(f"- {when} {i['start']}: {cell(i['summary'], 40)} — "
-                          + (f"prep: {i['prep']}" if i["prep"] else f"no prep yet → `{i['suggest']}`"))
+                          + (f"prep: {i['prep']}" if i["prep"] else f"no prep yet → `{i['suggest']}`")
+                          + (f" · pack: {i['pack']}" if i.get("pack") else (f" · no pack → `{i['suggest']}`" if i["prep"] else "")))
     L_.append("")
     L_.append("## Follow-ups due")
     if fu is None:
@@ -1104,7 +1522,8 @@ def digest(today: dt.date, jobs: dict, fu: dict | None, mails: list[dict] | None
             L_.append(f"- outreach #{o['id']} {o['person']} ({o['company']}) sent {o['sent']}, no reply {o['age']} d → `{o['suggest']}`")
         extra = []
         if fu["stale"]:
-            extra.append(f"{fu['stale']} rows {SENT_STATUS} > {fu['stale_days']} d with no reply (consider closing)")
+            extra.append(f"{fu['stale']} rows {SENT_STATUS} > {fu['stale_days']} d with no reply "
+                         f"(close them: `morning.py stale --days {fu['stale_days']}`)")
         if fu["undated"]:
             extra.append(f"{len(fu['undated'])} rows without a sent date in 求職過程")
         if fu["reply_logged_status_unchanged"]:
@@ -1113,13 +1532,22 @@ def digest(today: dt.date, jobs: dict, fu: dict | None, mails: list[dict] | None
             L_.append("- " + " · ".join(extra) + ".")
     L_.append("")
     L_.append("## Next actions")
-    acts = []
+    sysline = pipeline_status_line(today)
+    if sysline:
+        L_.append(f"- System: {sysline}")
+    acts = [n_ for n_ in notes if n_.startswith("Auto-apply")]
+    notes = [n_ for n_ in notes if not n_.startswith("Auto-apply")]
     if ranked and ranked[0]["fit"] is not None:
         acts.append(f"Reply with the postings to run `/apply` on (best fit: {cell(ranked[0]['company'], 20)} {ranked[0]['fit']}%).")
     if mails or older:
-        n = sum(1 for m in (mails or []) + (older or []) if m["proposed_status"])
+        both = (mails or []) + (older or [])
+        done = [m for m in both if m.get("applied")]
+        if done:
+            names = sorted({f"{cell(m['company'], 18)} → {m['applied']}" for m in done})
+            acts.append(f"Auto-applied {len(names)} status change(s) to the Sheet (+ Notion 投遞紀錄 where linked): " + "; ".join(names) + ".")
+        n = sum(1 for m in both if m["proposed_status"] and not m.get("applied"))
         if n:
-            acts.append(f"Confirm {n} proposed status change(s); nothing was written.")
+            acts.append(f"Confirm {n} proposed status change(s); " + ("these were not written." if done else "nothing was written."))
     if cal and (cal["today"] or cal["week"]):
         acts.append("Prepare the interviews listed above.")
     if fu and fu["due"]:
@@ -1164,6 +1592,74 @@ def selftest(con: sqlite3.Connection) -> int:
     for c in fx["propose"]:
         got = propose(c["kind"], c["status"])[0]
         check(got == c["proposed"], f"propose {c['kind']} on {c['status']} → {got} (want {c['proposed']})")
+    am = {"proposed_status": "被拒絕", "tab": "求職追蹤表", "row": 5, "classifier": "jev", "prob": 0.97, "date": "2026-11-05",
+          "sent": "2026-10-04", "company": "Acme", "kind": "rejection"}
+    for patch, want in (({}, None), ({"prob": 0.9}, "Jev 0.90"), ({"classifier": "regex↩", "prob": None}, "regex"),
+                        ({"date": "2026-10-01"}, "older than the application"), ({"sent": None}, "no sent date"),
+                        ({"company_unsure": "Acme"}, "company unsure"), ({"proposed_status": None}, "no proposal")):
+        got = auto_reason({**am, **patch})
+        check((got is None) if want is None else bool(got and want in got), f"auto-apply {patch or 'eligible'} → {got}")
+    todo, held = auto_plan([dict(am), {**am, "date": "2026-11-01"}, {**am, "row": 6, "prob": 0.5}])
+    check(len(todo) == 1 and todo[0]["date"] == "2026-11-05" and len(held) == 1, "auto-apply plan: newest mail per row, low prob held")
+    got = auto_reason({**am, "proposed_status": "收到Offer", "kind": "offer"})
+    check(bool(got and "offer" in got), f"auto-apply never writes an offer → {got}")
+    inv = {**am, "proposed_status": "第一關面試", "kind": "interview", "date": "2026-11-04"}
+    todo, held = auto_plan([dict(am), dict(inv)])
+    check(not todo and len(held) == 2 and all("conflicting" in m["auto_skip"] for m in held),
+          "auto-apply plan: rejection + interview for one row → both held")
+    ack = {**am, "proposed_status": "履歷送出", "kind": "ack", "date": "2026-11-06"}
+    todo, held = auto_plan([dict(inv), dict(ack)])
+    check(len(todo) == 1 and todo[0]["proposed_status"] == "第一關面試",
+          "auto-apply plan: a newer ack never beats an interview for the same row")
+    sys.path.insert(0, str(TRACKER))
+    import sheets_api as S
+    for cur, new, refused in (("第一關面試", "履歷送出", True), ("被拒絕", "第一關面試", True), ("收到Offer", "被拒絕", True),
+                              ("履歷送出", "第一關面試", False), ("第一關面試", "被拒絕", False), ("", "履歷送出", False)):
+        got = S.refuse_status(cur, new)
+        check(bool(got) == refused, f"status write {cur or '(empty)'} → {new}: {'refused' if got else 'allowed'}")
+
+    class FakeBackend:
+        def call(self, action, body):
+            return {"updated": [{"tab": r["tab"], "row": r["row"], "company": r["company"], "status": r["status"]}
+                                for r in body["rows"] if r["row"] == 5],
+                    "skipped": [{**r, "why": "company at that row changed"} for r in body["rows"] if r["row"] != 5]}
+    seen = []
+    ms = [{**am, "notion": "https://www.notion.so/x"}, {**am, "row": 7, "company": "Moved"}]
+    ar = auto_apply(ms, backend=FakeBackend(), notion=seen.extend)
+    check([m.get("applied") for m in ms] == ["被拒絕", None] and len(seen) == 1 and len(ar["errors"]) == 1,
+          "auto-apply write: moved row skipped + reported, Notion only for linked rows")
+    class FakeGmail:
+        calls = []
+
+        def request(self, method, url, body=None):
+            self.calls.append((method, url.split("?")[0].rsplit("/", 1)[1], body))
+            if method == "GET" and url.endswith("/labels"):
+                return {"labels": [{"id": "L0", "name": "INBOX"}]}
+            if method == "POST" and url.endswith("/labels"):
+                return {"id": "L9"}
+            if method == "GET":
+                return {"messages": [{"id": "m2"}]}
+            return {}
+    fg = FakeGmail()
+    note = label_mails([{"id": "m1", "kind": "rejection"}, {"id": "m2", "kind": "ack"}, {"id": "m3", "kind": "other"}], "工作投遞", fg)
+    check(fg.calls[-1] == ("POST", "batchModify", {"ids": ["m1"], "addLabelIds": ["L9"]}) and "1 mail(s) added" in note,
+          "gmail label: created when missing, only new application mails, never removeLabelIds")
+    li = [({"from": "LinkedIn <jobs-noreply@linkedin.com>", "subject": "Your application to AI Engineer at Northwind",
+            "body": "Your update from Northwind lipi=urn%3Ali%3Apage%3Aemail_email_jobs_application_rejected_01"}, "rejection", False),
+          ({"from": "LinkedIn <jobs-noreply@linkedin.com>", "subject": "Your application was viewed by Contoso", "snippet": ""}, "ack", False),
+          ({"from": "LinkedIn <jobs-noreply@linkedin.com>", "subject": "Alex, your application was sent to Northwind", "snippet": ""}, "ack", False),
+          ({"from": "LinkedIn <jobs-noreply@linkedin.com>", "subject": "NVIDIA is hiring for Remote", "snippet": ""}, None, True),
+          ({"from": "Cara Example <hit-reply@linkedin.com>", "subject": "Message replied: remote AI role", "snippet": "can we move our call"}, "message", False),
+          ({"from": "Ann <inmail-hit-reply@linkedin.com>", "subject": "Senior AI Engineer | Remote", "snippet": "Hi"}, "message", False),
+          ({"from": "Bo via LinkedIn <messaging-digest-noreply@linkedin.com>", "subject": "Bo just messaged you", "snippet": ""}, "message", False)]
+    for i, (m, want, alert) in enumerate(li):
+        got = inbox([{**m, "id": f"li{i}", "date": "2026-11-05"}], fx["rows"], con)
+        kind = got[0]["kind"] if got else None
+        check(kind == want and is_job_alert(m) == alert and not (got and got[0]["kind"] == "message" and got[0]["proposed_status"]),
+              f"linkedin {m['subject'][:38]!r} → {kind} (want {want}, alert {alert})")
+    check(JQ.decide_message({"job_message": {"noul": 0.1}})["kind"] == "other" and
+          JQ.decide_message({"job_message": {"noul": 0.9}})["kind"] == "message" and JQ.decide_message({})["kind"] == "message",
+          "linkedin message: Jev no → other, yes / missing → message")
     tt = [({"rejection": 0.95}, "rejection"),
           ({"rejection": 0.9, "interview_invitation": 0.9}, "review"),   # conflict: not this role, but another
           ({"auto_reply": 0.9, "interview_invitation": 0.9}, "review"),  # an OOO quoting an invitation
@@ -1238,7 +1734,7 @@ def selftest(con: sqlite3.Connection) -> int:
           and any("Jev unavailable" in n for n in ectx.notes),
           f"jev breaker: {err.calls} call, {len(out)} mails regex↩, note {'yes' if ectx.notes else 'no'}")
     apps = REPO / "cv" / "applications"
-    for a, b, label in ((next(apps.glob("*_TOMRA_*/jd.md")), next(apps.glob("*_Mapbox_*/jd.md")), "full jd.md"),
+    for a, b, label in ((next(apps.glob("**/*_TOMRA_*/jd.md")), next(apps.glob("**/*_Mapbox_*/jd.md")), "full jd.md"),
                         (HERE / "fixtures" / "tomra_ledger.txt", HERE / "fixtures" / "mapbox_ledger.txt", "ledger summary")):
         fa, fb = fit(a.read_text(encoding="utf-8"), con)["fit"], fit(b.read_text(encoding="utf-8"), con)["fit"]
         check(fa is not None and fb is not None and fa > fb, f"fit TOMRA {fa}% > Mapbox {fb}% ({label})")
@@ -1324,6 +1820,16 @@ def main(argv=None) -> int:
     p.add_argument("--json", action="store_true")
     sub.add_parser("since").add_argument("--date")
     sub.add_parser("selftest")
+    p = sub.add_parser("stale", help="list 履歷送出 rows with no reply for > --days; --close fills 結束追蹤日期 for the ones you pick")
+    p.add_argument("--days", type=int, default=STALE_CLOSE_DAYS)
+    p.add_argument("--close", metavar="all|1,3|2-5", help="close these rows (numbers as listed); refused in scheduled runs")
+    p.add_argument("--dry", action="store_true", help="with --close: show what would be written")
+    p.add_argument("--date")
+    p = sub.add_parser("calibrate", help="fit % and Codex score bands vs the interviews they led to (Sheet read-only)")
+    p.add_argument("--date")
+    p.add_argument("--min-age", type=int, default=14, help="leave out rows still waiting that were sent fewer days ago")
+    p.add_argument("--rows", action="store_true", help="also list every counted application")
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("abtest", help="regex vs Jev inbox classifier on identical inputs (scripts/abtest.py)")
     p.add_argument("--days", type=int, default=45, help="real-mail window (default 45 = the follow-up window)")
     p.add_argument("--fixtures", action="store_true", help="fixtures only (no Gmail)")
@@ -1352,7 +1858,14 @@ def main(argv=None) -> int:
     p.add_argument("--pipeline", action="store_true", help="first run daily_pipeline.py --live --only search (appends to 每日職缺); "
                                                             "interactive only, refused when scheduled unless --yes")
     p.add_argument("--yes", action="store_true", help="allow --pipeline without a TTY")
-    p.add_argument("--dry", action="store_true", help="print only, do not write cv/digest/")
+    p.add_argument("--apply", action="store_true", help="write status proposals Jev is sure of (>= --min-prob, mail newer than "
+                                                         "the application, company sure) to the Sheet + Notion 投遞紀錄")
+    p.add_argument("--label", metavar="NAME", help="add this Gmail label to the application mails the inbox kept (ack, rejection, "
+                                                   "interview, request, offer, review); they stay in the inbox. Needs gmail.modify")
+    p.add_argument("--label-messages", metavar="NAME", help="add this Gmail label to LinkedIn recruiter messages (kind message: "
+                                                            "InMail, message replies) — kept apart from --label")
+    p.add_argument("--min-prob", type=float, default=AUTO_MIN_PROB, help="Jev probability needed for --apply (default 0.95)")
+    p.add_argument("--dry", action="store_true", help="print only, do not write cv/digest/ (and with --apply: plan, no write)")
     p.add_argument("--out", type=Path, help="write the digest here instead of cv/digest/YYYY-MM-DD.md")
     a = ap.parse_args(argv)
     if getattr(a, "debug", False) and os.environ.get("CLAUDE_SCHEDULED") == "1":
@@ -1390,6 +1903,53 @@ def main(argv=None) -> int:
             for r in ranked[: a.top]:
                 print(f"  {r['fit'] if r['fit'] is not None else '–':>3}%  score {r.get('score') or '–':>2}  {r['company']} — {r['title']}"
                       f"  {'↓ ' + r['fit_note'] if r['low'] else 'missing: ' + ('; '.join(r['missing']) or r['fit_note'])}")
+        return 0
+    if a.cmd == "stale":
+        if a.close and not a.dry and (os.environ.get("CLAUDE_SCHEDULED") == "1" or not sys.stdin.isatty()):
+            print("stale --close writes the Sheet and is the candidate's choice: refused without a terminal "
+                  "(scheduled / headless). Use --dry to preview.", file=sys.stderr)
+            return 2
+        rows = tracker_rows()
+        stale = stale_rows(today, rows, con, a.days)
+        print(f"{len(stale)} rows {SENT_STATUS} with no reply for > {a.days} days (oldest first):")
+        one = lambda s, n=55: re.sub(r"\s+", " ", str(s or "")).strip()[:n]
+        for i, r in enumerate(stale, 1):
+            print(f"  {i:>2}. {one(r['company'], 60)} · {one(r['title'])} · sent{'≈' if r['sent_inferred'] else ''} {r['sent']} · "
+                  f"last contact {r['last_contact']} ({r['age']} d){' · followed up' if r['followed_up'] else ''}")
+        if not a.close:
+            if stale:
+                print(f"\nTo close: python3 {Path(__file__).relative_to(REPO)} stale --close all|1,3|2-5 "
+                      "(fills 結束追蹤日期 + one 求職過程 line; 狀態 stays)")
+            return 0
+        plan = close_plan(stale, a.close, today)
+        if not plan:
+            print("nothing selected")
+            return 0
+        if a.dry:
+            print("\n--dry, would write:")
+            for x in plan:
+                print(f"  {x['tab']} row {x['row']} {x['company']}: 結束追蹤日期 {x['end']} · {x['line']}")
+            return 0
+        sys.path.insert(0, str(TRACKER))
+        import sheets_api as S
+        out = S.Backend.from_config().call("close_rows", {"rows": plan})
+        print(f"\nclosed {len(out['updated'])}: " + ", ".join(u["company"] for u in out["updated"]))
+        for x in out["skipped"]:
+            print(f"  skipped {x['company']}: {x['why']}")
+        return 0
+    if a.cmd == "calibrate":
+        scores_path = TRACKER.parents[3] / "data" / "pipeline" / "scores.json"
+        scores = json.loads(scores_path.read_text(encoding="utf-8")) if scores_path.exists() else {}
+        c = calibrate(tracker_rows(), con, today, scores, a.min_age)
+        if a.json:
+            print(json.dumps(c, ensure_ascii=False, indent=1, default=str))
+        else:
+            print_calibrate(c)
+            if a.rows:
+                print()
+                for x in sorted(c["rows"], key=lambda x: (x["fit"] is None, -(x["fit"] or 0))):
+                    print(f"  {x['outcome']:<9} fit {x['fit'] if x['fit'] is not None else '—':>3} · Codex "
+                          f"{x['codex'] if x['codex'] is not None else '—':>2} · {x['company']} · {x['title'][:50]} · {x['status']}")
         return 0
     if a.cmd == "followups":
         fu = followups(today, tracker_rows(), con, a.days)
@@ -1477,6 +2037,22 @@ def main(argv=None) -> int:
     ictx = MailCtx(rows, con, "jev" if client else "regex", client)
     all_mails = None if (a.no_gmail or raw_mails is None) else inbox(raw_mails, rows, con, ctx=ictx)
     notes += ictx.notes
+    if a.apply and all_mails:
+        if a.dry:
+            todo, _ = auto_plan(all_mails, a.min_prob)
+            notes.append("--apply --dry, would write: " + ("; ".join(f"{m['company']} → {m['proposed_status']}" for m in todo) or "nothing"))
+        else:
+            ar = auto_apply(all_mails, a.min_prob)
+            notes += [f"Auto-apply: {e}" for e in ar["errors"]]
+    for name, kinds in ((a.label, None), (a.label_messages, {"message"})):
+        if not (name and all_mails and not a.inbox and not a.dry):
+            continue
+        try:
+            note = label_mails(all_mails, name, kinds=kinds)
+        except Exception as e:
+            note = f"Gmail label {name}: failed ({str(e)[:110]})."
+        if note:
+            notes.insert(0, "Auto-apply: " + note if "not applied" in note or "failed" in note else note)
     mails = None if all_mails is None else [m for m in all_mails if m["date"] >= start.isoformat()]
     older = [m for m in all_mails or [] if m["date"] < start.isoformat() and m["proposed_status"]]
     if mails is not None:

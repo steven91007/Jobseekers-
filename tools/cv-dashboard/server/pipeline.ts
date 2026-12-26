@@ -130,10 +130,10 @@ export function resolveSubmissionJd(appDirText: string, recs: { jd: string; dir:
   const norm = (d: string) => relToRepo(resolveAppDir(d.trim())).replace(/\/+$/, "");
   if (!appDirText.trim()) return null;
   const want = norm(appDirText);
-  const hit = recs.find((r) => {
-    const have = norm(r.dir);
-    return have === want || have.startsWith(want + "/") || want.startsWith(have + "/");
-  });
+  const same = (have: string) => have === want || have.startsWith(want + "/") || want.startsWith(have + "/");
+  // Sheet rows written before the country folders (2026-11-08) hold cv/applications/<dir>: match on the dated folder name.
+  const dated = (p: string) => p.split("/").find((s) => /^\d{8}_/.test(s)) ?? null;
+  const hit = recs.find((r) => same(norm(r.dir))) ?? recs.find((r) => dated(norm(r.dir)) !== null && dated(norm(r.dir)) === dated(want));
   return hit?.jd ?? null;
 }
 

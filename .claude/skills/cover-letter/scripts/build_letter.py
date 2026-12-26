@@ -15,6 +15,7 @@ slots.json:
 Only these four slots change; every other word, run and format of the template stays as is.
 """
 import argparse
+import os
 import json
 import re
 import sys
@@ -32,7 +33,9 @@ VISA_LINE = "I do not need visa sponsorship."
 # candidate's visa position per destination (CONF-i3); other countries must be confirmed first
 VISA = {"Germany": VISA_LINE, "the Netherlands": VISA_LINE, "Netherlands": VISA_LINE, "Ireland": VISA_LINE,
         "Australia": "I will need visa sponsorship.",  # CONF-av1
-        "the United Kingdom": "I will need visa sponsorship.", "United Kingdom": "I will need visa sponsorship."}
+        "the United Kingdom": "I will need visa sponsorship.", "United Kingdom": "I will need visa sponsorship.",
+        # Czech Republic: the candidate chose to leave the visa sentence out (CONF-aq2, 2026-11-04)
+        "the Czech Republic": "", "Czech Republic": "", "Czechia": ""}
 HEADER_GAP = 30  # spaces between title and e-mail in the template header line
 # "colleagues across …" (paragraph 3) follows the destination (candidate's rule, CONF-ak1):
 # Germany → no Netherlands; the Netherlands, the United Kingdom, Ireland, Australia → all three regions.
@@ -89,7 +92,10 @@ def build(template: Path, slots: dict, out: Path) -> list[str]:
                 t = t.replace(REGIONS_TPL, REGIONS.get(country, REGIONS_TPL))
                 done["regions"] += 1
             if VISA_LINE in t:
-                t = t.replace(VISA_LINE, VISA[country])
+                if VISA[country]:
+                    t = t.replace(VISA_LINE, VISA[country])
+                else:  # no visa sentence: drop it and the space before it
+                    t = t.replace(" " + VISA_LINE, "").replace(VISA_LINE, "")
                 done["visa"] += 1
             r.text = t
     expected = {"header": 1, "title": 2, "opening": 1, "country": 1, "experience": 1, "visa": 1, "regions": 1}
@@ -100,11 +106,42 @@ def build(template: Path, slots: dict, out: Path) -> list[str]:
     return problems
 
 
+class _WordLock:
+    """One Word COM conversion at a time across processes: docx2pdf quits Word when it finishes, which
+    would kill a conversion another parallel pipeline job is running."""
+
+    def __enter__(self):
+        import tempfile
+        import time
+        self.f = open(os.path.join(tempfile.gettempdir(), "cv_word_convert.lock"), "a+")
+        if os.name == "nt":
+            import msvcrt
+            while True:
+                try:
+                    self.f.seek(0)
+                    msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+                    return self
+                except OSError:
+                    time.sleep(0.5)
+        return self
+
+    def __exit__(self, *exc):
+        if os.name == "nt":
+            import msvcrt
+            try:
+                self.f.seek(0)
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+        self.f.close()
+
+
 def to_pdf(docx_path: Path) -> Path:
     from docx2pdf import convert  # Word COM automation
 
     pdf_path = docx_path.with_suffix(".pdf")
-    convert(str(docx_path), str(pdf_path))
+    with _WordLock():
+        convert(str(docx_path), str(pdf_path))
     print(f"pdf    -> {pdf_path} (Word)")
     return pdf_path
 

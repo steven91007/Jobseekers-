@@ -15,10 +15,8 @@ description: Draft messages to a person for one application — referral letter 
 The candidate sends by hand; the tracker is updated only when the candidate says it was sent.
 
 **Principles** — the CV in `$D/03_cv.md` is what the recipient already holds, so every fact, number and unit comes from it, the
-recorded picks, or `$CONF`. Keep the qualifiers: "Phase 1 proof of concept delivered on time" (never phase 2/3, never "in
-production" for MaterialCheck), "stakeholder management" (not "led the plan"; region per CONF-am), "an LLM outage never stops users", "structured LLM
-output", "target users" (not "200+ users"; MaterialCheck's "200+ target users" only with `CONF-o6` in `--notes` and the POC
-qualifier, e.g. "200+ target users, 30 → 5 minutes per document in POC testing", never "used by 200+"). No invented relationship details (how long, where met), team names, feedback or motives;
+recorded picks, or `$CONF`. Keep the qualifiers: MaterialCheck "phase 1 delivered on time and in production" (CONF-an; never phase 2/3), "stakeholder management" (not "led the plan"; region per CONF-am), "an LLM outage never stops users", "structured LLM
+output", MaterialCheck's "200+ users" only with `CONF-an` in `--notes` (CONF-an supersedes CONF-o6's "target users"). No invented relationship details (how long, where met), team names, feedback or motives;
 if the relation is unknown, say only what the candidate gave. A missing fact becomes `TODO candidate:`, never a guess.
 
 ## Kinds
@@ -54,7 +52,7 @@ list in `02_company.json`), and shares a context word next to the number with th
 (`truth.company_number_ok`) (default `--cites` = the picked bullets; the corpus includes **all of 03_cv.md**, because the reader holds the CV, so Codex check A also covers a fact moved to the wrong project); a number found only in a CONF item named
 in `--notes` is a warning, retracted ones are refused; **dangerous upgrades** are errors unless the same words are in that corpus (company facts never count here) or in a CONF item named in `--notes` (CONF-e1 allows "user feedback"):
 phase 2/3 or "all three phases" delivered, "200+ users", "led/managed … project/plan/initiative", "cross-functional", "business stakeholders"
-(always an error, CONF-e7), "user feedback", MaterialCheck (also "QA sign-off", "document AI") within 6 words of production/live/deployed wording.
+(always an error, CONF-e7), "user feedback". (MaterialCheck production wording is allowed since CONF-an, 2026-11-02.)
 With `--prior`, a hit that is already in the user's prior (all but 200+, delivered phases and business stakeholders) is a WARN "user wrote this, confirm with candidate" instead of an error; the stakeholder region follows CONF-am: "Germany and Asia" for a German company (pack prints the wording from `applications.country`), "Europe and Asia" otherwise; "Germany and Asia" on a non-German application is an error (warning if already in the prior). A unitless number that belongs to the other card's bullets warns as a possible misattribution. `check --selftest` runs these cases. Warnings: referral letter in first person or without project-title leads; other kinds in third person.
 
 **4 · Codex** — fill `references/codex_prompt.md` and send. Apply the findings once, re-run step 3.

@@ -150,7 +150,7 @@ def cmd_pack(a):
 # (regex, label, soft?, ok-if-planned-context?)  soft = a hit also found in the user's prior is a WARN, not an ERROR
 DANGER = [
     (r"phases?\s+(?:2|two)\b|phases?\s+(?:2|two)\s*(?:and|&|–|-)\s*(?:3|three)", "phase 2/3 stated as delivered", True, True),
-    (r"(?:200\s?\+|more than 200|over 200)", "200+ users (target users only)", False, False),
+    (r"(?:200\s?\+|more than 200|over 200)", "200+ users (only with CONF-an in --notes)", False, False),
     (r"\b(?:managed|drove|headed|leading|led)\b(?:\W+\w+){0,6}?\W+(?:project|plan|initiative|rollout)\b", "'led/managed … project/plan/initiative' (CV: stakeholder management)", True, False),
     (r"\b(?:all|three|3)\s+phases\b.{0,40}\b(?:complete\w*|deliver\w*|ship\w*)", "all three phases delivered", False, True),
     (r"\b(?:second|third)\s+phase\b.{0,40}\b(?:deliver\w*|live|ship\w*|production)", "second/third phase delivered", False, True),
@@ -172,7 +172,7 @@ def body_of(text):
     return "\n".join(lines).strip()
 
 
-def mc_production_hits(sent):
+def mc_production_hits(sent):  # unused since CONF-an (2026-11-02): MaterialCheck phase 1 is in production
     """MaterialCheck-ish name within 6 words of production wording ('live extraction service' is another service)."""
     sent = re.sub(r"\blive(?=\s+(?:extraction\s+)?services?\b)", "", sent, flags=re.I)
     words = re.findall(r"[\w'-]+", sent)
@@ -269,8 +269,6 @@ def check_text(draft, jd, kind, cites=None, notes="", prior=""):
                 warns.append(f"user wrote this, confirm with candidate: {label}: \"{sent[:100]}\"")
             else:
                 errs.append(f"dangerous upgrade: {label}: \"{sent[:100]}\"")
-        if mc_production_hits(sent):
-            errs.append(f"MaterialCheck is a POC, not production: \"{sent[:110]}\"")
         if re.search(r"stakeholder", sent, re.I) and re.search(r"Germany and Asia", sent) and region_phrase(jd) != "Germany and Asia":
             msg = f"stakeholder region 'Germany and Asia' is only for German companies (CONF-am); this application is {country_of(jd) or 'unknown'}: write 'Europe and Asia'"
             (warns if "germany and asia" in plow else errs).append(f"{msg}: \"{sent[:90]}\"")
@@ -304,7 +302,7 @@ def selftest():
         ("managed the rollout", "Chi-yi managed the rollout of the project. " + base, "", "ERROR", "led/managed"),
         ("all three phases delivered", "All three phases were delivered. " + base, "", "ERROR", "all three phases"),
         ("third phase live", "The third phase is live in production. " + base, "", "ERROR", "second/third"),
-        ("alias QA sign-off in production", "The QA sign-off document AI is deployed in production. " + base, "", "ERROR", "POC"),
+        ("MaterialCheck in production is fine (CONF-an)", "The QA sign-off document AI is deployed in production. " + base, "", None, "POC"),
         ("separate live service is fine", "MaterialCheck is a QA sign-off tool, and a separate live extraction service handles other documents reliably today. " + base, "", None, "POC"),
         ("user feedback ok with CONF-e1", "He refines the tools from user feedback. " + base, "CONF-e1", None, "user feedback"),
         ("business stakeholders stays error", "He works with business stakeholders. " + base, "CONF-e1", "ERROR", "business stakeholders"),

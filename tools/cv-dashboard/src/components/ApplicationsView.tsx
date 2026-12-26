@@ -3,10 +3,11 @@ import type { ApplicationRow } from "../../shared/types";
 import { api } from "../api";
 import { AtsBar, Badge, layoutTone, verdictTone } from "./ui";
 
-type SortKey = "company" | "title" | "atsOverall" | "keywords" | "concepts" | "layoutStatus" | "hr" | "hm" | "verdict" | "date";
+type SortKey = "company" | "country" | "title" | "atsOverall" | "keywords" | "concepts" | "layoutStatus" | "hr" | "hm" | "verdict" | "date";
 
 const COLUMNS: { key: SortKey; label: string; num?: boolean; cls?: string }[] = [
   { key: "company", label: "Company" },
+  { key: "country", label: "Country" },
   { key: "title", label: "Role" },
   { key: "atsOverall", label: "ATS" },
   { key: "keywords", label: "Keywords", num: true },
@@ -33,6 +34,26 @@ export function ApplicationsView() {
   const [rows, setRows] = useState<ApplicationRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "atsOverall", dir: -1 });
+  const [country, setCountry] = useState<string>(() => {
+    try {
+      return localStorage.getItem("apps.country") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const pickCountry = (c: string) => {
+    setCountry(c);
+    try {
+      localStorage.setItem("apps.country", c);
+    } catch {
+      /* storage blocked: the filter just is not remembered */
+    }
+  };
+  const countries = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const r of rows ?? []) n.set(r.country || "—", (n.get(r.country || "—") ?? 0) + 1);
+    return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [rows]);
 
   useEffect(() => {
     api.applications().then(setRows).catch((e) => setError(String(e.message ?? e)));
@@ -40,15 +61,21 @@ export function ApplicationsView() {
 
   const sorted = useMemo(() => {
     if (!rows) return [];
-    return [...rows].sort((a, b) => {
-      const x = sortValue(a, sort.key);
-      const y = sortValue(b, sort.key);
-      return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
+    const shown = country ? rows.filter((r) => (r.country || "—") === country) : rows;
+    return [...shown].sort((a, b) => {
+      // Sorting by country keeps the ATS order inside each country.
+      const keys: SortKey[] = sort.key === "country" ? ["country", "atsOverall"] : [sort.key];
+      for (const [i, k] of keys.entries()) {
+        const x = sortValue(a, k);
+        const y = sortValue(b, k);
+        if (x !== y) return (x < y ? -1 : 1) * (i === 0 ? sort.dir : -1);
+      }
+      return 0;
     });
-  }, [rows, sort]);
+  }, [rows, sort, country]);
 
   const toggle = (key: SortKey) =>
-    setSort((s) => (s.key === key ? { key, dir: (s.dir * -1) as 1 | -1 } : { key, dir: key === "company" || key === "title" ? 1 : -1 }));
+    setSort((s) => (s.key === key ? { key, dir: (s.dir * -1) as 1 | -1 } : { key, dir: key === "company" || key === "title" || key === "country" ? 1 : -1 }));
 
   const open = (jd: string) => (window.location.hash = `#/app/${encodeURIComponent(jd)}`);
 
@@ -59,8 +86,24 @@ export function ApplicationsView() {
           <h1>Applications</h1>
           <div className="muted">Tailored CVs recorded in the library DB. Pick one to see its library items and JD keyword coverage.</div>
         </div>
-        {rows && <div className="muted">{rows.length} applications</div>}
+        {rows && (
+          <div className="muted">
+            {country ? `${sorted.length} of ${rows.length}` : rows.length} applications
+          </div>
+        )}
       </div>
+      {rows && countries.length > 1 && (
+        <div className="country-filter" role="group" aria-label="Filter by country">
+          <button className={country === "" ? "chip active" : "chip"} aria-pressed={country === ""} onClick={() => pickCountry("")}>
+            All <span className="muted">{rows.length}</span>
+          </button>
+          {countries.map(([c, n]) => (
+            <button key={c} className={country === c ? "chip active" : "chip"} aria-pressed={country === c} onClick={() => pickCountry(c)}>
+              {c} <span className="muted">{n}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {error && <div className="error">Could not load applications: {error}</div>}
       <div className="panel table-wrap">
         {!rows && !error ? (
@@ -94,9 +137,10 @@ export function ApplicationsView() {
                     </a>
                     {r.company !== r.jd && <div className="sub mono">{r.jd}</div>}
                   </td>
+                  <td className="nowrap">{r.country || "—"}</td>
                   <td>
                     <div>{r.title}</div>
-                    <div className="sub">{r.headline.split("|").slice(1).join("|").trim() || r.headline} · {r.country}</div>
+                    <div className="sub">{r.headline.split("|").slice(1).join("|").trim() || r.headline}</div>
                   </td>
                   <td>
                     <AtsBar value={r.atsOverall} />

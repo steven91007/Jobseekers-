@@ -1,6 +1,6 @@
 ---
 name: morning-run
-description: The morning run. It ranks today's new postings from the daily pipeline by experience-library fit and shows each job's top missing concepts. It classifies recruiter/ATS mail since the last run and proposes status changes, lists today's and this week's interviews with their prep file, and flags applications in 履歷送出 with no reply for more than 10 days as follow-up due. It writes one digest of 40 lines or fewer to cv/digest/YYYY-MM-DD.md. Read-only otherwise. It never sends mail, never creates or accepts events, and never changes a tracker status. Use when the user says "morning run", "早上摘要", "今日摘要", "digest", or when a scheduled job invokes it.
+description: The morning run. It ranks today's new postings from the daily pipeline by experience-library fit and shows each job's top missing concepts. It classifies recruiter/ATS mail since the last run and proposes status changes, lists today's and this week's interviews with their prep file, and flags applications in 履歷送出 with no reply for more than 10 days as follow-up due. It writes one digest of 40 lines or fewer to cv/digest/YYYY-MM-DD.md. Read-only otherwise, except `run --apply` (the scheduled run): status changes Jev is sure of (>= 0.95) are written to the Sheet and the linked Notion 投遞紀錄 row; all others stay proposals. It never sends mail and never creates or accepts events. Use when the user says "morning run", "早上摘要", "今日摘要", "digest", or when a scheduled job invokes it.
 argument-hint: "[--date YYYY-MM-DD] [--top 5]"
 ---
 
@@ -33,8 +33,13 @@ M=".claude/skills/morning-run/scripts/morning.py"     # WSL python3, stdlib only
   stdin is not a TTY, unless `--yes` is given.
 - **Gmail (connector fallback):** search/list/read tools only. Never send, draft, reply, label, archive or delete.
   **Calendar:** list/read tools only. Never create, accept, decline or move events.
-- **Status changes are proposals** in the digest. Apply one only when the user says so, in the Sheet
-  (狀態 = furthest stage reached; see `references/inbox_rules.md`).
+- **Status changes are proposals** in the digest, with one exception the candidate chose on 2026-11-05:
+  `run --apply` (set in `tools/pipeline/run_morning.sh`) writes the proposals that pass every auto-apply check
+  (`references/inbox_rules.md` → "Auto-apply"): Sheet 狀態 + a 求職過程 line + 結束追蹤日期 for rejections, then
+  最遠關卡 on the linked Notion 投遞紀錄 row (headless `claude -p`, log
+  `data/pipeline/logs/<day>_morning_notion_status.json`). The digest marks them `APPLIED`; a proposal that was
+  held back shows `[not auto: <reason>]`. Apply any other proposal only when the user says so
+  (狀態 = furthest stage reached). Without `--apply` nothing is written.
 - **No auth in scheduled runs.** Never trigger a connector authentication yourself in a scheduled run.
   Report "not connected" and go on.
 
@@ -55,7 +60,7 @@ The daily pipeline (`/daily-job-tracker`, Task Scheduler at 04:00 Asia/Taipei) a
 (`references/fit_scoring.md`):
 
 ```bash
-python3 $M fit cv/applications/<D>/jd.md [more …] [--json]   # any JD text: fit % + top missing (the /apply gate uses this)
+python3 $M fit cv/applications/<Country>/<D>/jd.md [more …] [--json]   # any JD text: fit % + top missing (the /apply gate uses this)
 python3 $M jobs [--top 5]                                     # today's new postings ranked
 ```
 
@@ -75,7 +80,13 @@ days ago).
   Auto-Submitted, List-Id + snippet).
 - It reads `format=full` only when the snippet alone says ack or other. Snippets stop at about 200
   characters, and rejections open with "thank you for your interest".
-- It never calls modify, labels, drafts or send. The scope is `gmail.readonly`.
+- It never calls drafts or send. The one Gmail write is opt-in: `run --label 工作投遞` (set in
+  `tools/pipeline/run_morning.sh`, the candidate's request 2026-11-05) adds that label, created when missing, to
+  the application mails the inbox kept (ack, rejection, interview, request, offer, review; not job alerts, not
+  `other`). Only `addLabelIds` is sent, so the mails stay in the inbox and keep their read state. It needs the
+  `gmail.modify` scope (`google_auth.py --auth` asks for it); without it the digest says so and the run goes on.
+  `--label-messages "LinkedIn 工作訊息"` does the same for LinkedIn recruiter messages (kind `message`), which are
+  kept apart from application replies — see `references/inbox_rules.md` → "LinkedIn mail: three buckets".
 - The query is in `references/inbox_rules.md`. It excludes the user's own mail and the known job-alert
   senders.
 - Job-board alerts and newsletters are dropped as other/newsletter and counted: LinkedIn Job Alerts,
@@ -157,7 +168,28 @@ identical inputs.
 `singleEvents=true`, scope `calendar.readonly`. The fallback is the connector JSON on stdin. The script
 keeps events that name a tracked company (same matcher as the inbox) or read like an interview. For each
 one it links `$D/10_interview.md` when it exists (`$D` = `applications.dir`), else it suggests
-`/interview-prep <Co>`.
+`/interview-prep <Co>`. With prep present it also links the newest interview pack dir
+(`$D/11_pack/<round>/` holding `面試預判包-*-OnePager-A4.pdf`), else it suggests `/interview-pack <Co>`.
+
+### Calibration (on request, read-only)
+
+`python3 $M calibrate [--rows] [--min-age 14] [--json]` asks whether the scores predict interviews. It reads the
+same tracker tabs, finds each sent application's `jd.md` (應用資料夾, the DB application, or a
+`cv/applications/**/<date>_<Company>_<Role>/` folder) and recomputes its library fit %, takes the Codex score from
+`data/pipeline/scores.json`, and counts interviews per band (fit ≥ 70 / 60–69 / 50–59 / < 50 %, Codex 8–10 / 5–7 /
+1–4). The /apply fit gate (50 %) and the Codex apply band (≥ 8) each get an above / below interview rate. Outcome:
+a 第N關面試 or an offer counts as an interview (the furthest stage stays after a rejection), 被拒絕 as rejected,
+履歷送出 as waiting. Rows still waiting that were sent fewer than `--min-age` days ago are left out. Read the
+counts, not the percentages: on 2026-11-09 only 7 of 175 counted applications had a jd.md and 1 a Codex score,
+because the older applications predate both; the JD archive (data/pipeline/jd/) fills this going forward.
+
+### Stale applications (on request; writes only with --close)
+
+`python3 $M stale [--days 60]` lists 履歷送出 rows with no reply logged and no contact for more than 60 days,
+oldest first, numbered (same clock as follow-ups). `--close all|1,3|2-5` closes the rows you pick: 結束追蹤日期 =
+today and one 求職過程 line `MM/DD 無回應,結束追蹤(上次聯絡 …, N 天沒有消息)`. 狀態 stays 履歷送出: the
+dropdown has no "no reply" value and silence is not a rejection. `--dry` previews. `--close` is refused without a
+terminal (scheduled or headless runs): closing is the candidate's call. A closed row drops out of follow-ups.
 
 ### 4 · Follow-ups (read-only tracker)
 
@@ -230,7 +262,7 @@ runs (memory note job-tracker-google-sheet).
 
 | Path | Role |
 |---|---|
-| `scripts/morning.py` | fit · jobs · followups · inbox · calendar · since · run · selftest |
+| `scripts/morning.py` | fit · jobs · followups · stale · inbox · calendar · since · run · calibrate · selftest |
 | `scripts/jev_questions.py` · `scripts/jev_client.py` · `scripts/abtest.py` | Jev wording + truth table · TypeSafe client · regex-vs-Jev A/B |
 | `scripts/fixtures/` | `inbox_cases.json` (classifier / matcher / proposal cases), TOMRA + Mapbox ledger-style summaries |
 | `references/fit_scoring.md` | fit formula, splitting, sections, credits, calibration |

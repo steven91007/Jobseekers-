@@ -632,3 +632,7 @@ table.plain { width: 100%; border-collapse: collapse; font-size: 13px; }
 @media (max-width: 760px) { .mock-chunk-grid { grid-template-columns: 1fr; } }
 .mock-role-hint { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mock-other-roles { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 13px; }
+
+/* Applications: country filter */
+.country-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.country-filter .chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }

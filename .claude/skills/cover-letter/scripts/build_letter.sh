@@ -29,4 +29,10 @@ for a in "$@"; do
   fi
 done
 
-exec "$PY" "$(wslpath -w "$HERE/build_letter.py")" "${args[@]}"
+SCRIPT="build_letter.py"
+if [[ "${args[0]:-}" == "build-zh" ]]; then  # Taiwan job: Chinese letter (build_letter_zh.py)
+  SCRIPT="build_letter_zh.py"; args=("${args[@]:1}")
+elif [[ "${args[0]:-}" == "links" ]]; then  # Taiwan job: CV links (zh + en) under the header rule
+  SCRIPT="cv_links.py"; args=("${args[@]:1}")
+fi
+exec "$PY" "$(wslpath -w "$HERE/$SCRIPT")" "${args[@]}"

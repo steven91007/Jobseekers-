@@ -81,15 +81,25 @@ def resume_from_md(md: Path) -> dict[str, Any]:
 
     edu: list[dict[str, Any]] = []
     j = next(k for k, l in enumerate(lines) if l.startswith("**EDUCATION**")) + 1
-    while j + 1 < len(lines) and lines[j].startswith("**") and "  ·  " in lines[j]:
+    while j + 1 < len(lines) and lines[j].startswith("**") and "  ·  " in lines[j]:   # v3: degree · years / school
         deg, yrs = [strip_md(x) for x in lines[j].split("  ·  ")]
         edu.append({"id": len(edu) + 1, "degree": deg, "institution": lines[j + 1].strip(), "years": yrs})
         j += 2
+    if not edu and j < len(lines) and lines[j].startswith("**") and "  ·  " not in lines[j]:
+        school = strip_md(lines[j])                       # v4: **school** once, then `degree  ·  years` lines
+        j += 1
+        while j < len(lines) and "  ·  " in lines[j] and not lines[j].startswith("**"):
+            deg, yrs = [strip_md(x) for x in lines[j].split("  ·  ")]
+            edu.append({"id": len(edu) + 1, "degree": deg, "institution": school, "years": yrs})
+            j += 1
 
     langs: list[str] = []
-    for l in lines:
+    for k, l in enumerate(lines):
         if l.startswith("**LANGUAGES**"):
-            langs = [s.strip() for s in strip_md(l).replace("LANGUAGES", "").split("·")]
+            rest = strip_md(l).replace("LANGUAGES", "").strip()     # inline (v3) or on the next line (v4 closing row)
+            if not rest and k + 1 < len(lines):
+                rest = strip_md(lines[k + 1])
+            langs = [s.strip() for s in rest.split("·") if s.strip()]
     return {
         "personalInfo": {"name": name, "title": title, "email": email.group(0) if email else "",
                          "phone": phone.group(0).strip() if phone else "",

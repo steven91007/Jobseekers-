@@ -224,6 +224,26 @@ def app_path(d: str) -> Path:
     return Path(d) if Path(d).is_absolute() else ROOT / d
 
 
+# Application and cover-letter folders are grouped by job country (candidate's rule, 2026-11-08):
+# cv/applications/<Country>/<YYYYMMDD>_<Co>_<Role>/ and cv/cover_letters/<Country>/<same name>/.
+COUNTRY_ALIASES = {"tw": "Taiwan", "台灣": "Taiwan", "臺灣": "Taiwan", "taiwan (r.o.c.)": "Taiwan",
+                   "uk": "United Kingdom", "great britain": "United Kingdom", "england": "United Kingdom",
+                   "de": "Germany", "deutschland": "Germany", "nl": "Netherlands", "the netherlands": "Netherlands",
+                   "ie": "Ireland", "czechia": "Czech Republic"}
+
+
+def country_dir(country: str | None) -> str:
+    """Folder name for a job country: 'United Kingdom' → 'United-Kingdom', '' → 'Other'."""
+    c = str(country or "").strip()
+    c = COUNTRY_ALIASES.get(c.lower(), c)
+    return re.sub(r"[^A-Za-z0-9]+", "-", c).strip("-") or "Other"
+
+
+def glob_dirs(base: Path, pattern: str) -> list[Path]:
+    """`pattern` directly under `base` (old flat layout) or one country folder below it."""
+    return [*base.glob(pattern), *base.glob("*/" + pattern)]
+
+
 def cv_head(cv: Path) -> dict[str, Any]:
     """Headline (L2 without **), relocation country (L3) and Summary length (L5) of a 03_cv.md."""
     if not cv.exists():
@@ -677,8 +697,10 @@ def metrics() -> dict[str, Any]:
 
 
 def text_width(text: str, font: str) -> float:
-    w = metrics()["widths"][font]
-    return sum(w.get(c, 1000 if ord(c) > 0x2E80 else 500) for c in text) / 100   # 10 pt
+    m = metrics()
+    w = m["widths"][font]
+    return (sum(w.get(c, 1000 if ord(c) > 0x2E80 else 500) for c in text) * m.get("pt", 10) / 1000
+            + m.get("track", 0) * len(text))   # body size and tracking of the template (v4: 10.5 pt, -0.1 pt)
 
 
 def wrap_lines(segs: list[tuple[str, str]], x0: float, x_rest: float, right: float) -> int:
@@ -700,7 +722,7 @@ def wrap_lines(segs: list[tuple[str, str]], x0: float, x_rest: float, right: flo
 
 def line_segs(kind: str, line: str) -> list[tuple[str, str]]:
     if kind == "scope":
-        return [(line, "italic")]
+        return [(line, "regular")]     # upright since template v4
     m = re.match(r"^(?:- )?\*\*(.+?)\*\*(.*)$", line)
     return [(m.group(1), "bold"), (m.group(2), "regular")] if m else [(line, "regular")]
 
@@ -708,7 +730,8 @@ def line_segs(kind: str, line: str) -> list[tuple[str, str]]:
 def fit_line(kind: str, ref: str, line: str) -> dict[str, Any]:
     """Rendered chars, predicted lines and slack (pt before the next wrap) for one CV line."""
     m = metrics()
-    segs, (x0, xr), right = line_segs(kind, line), m["x0"][kind], m["right"]
+    segs, (x0, xr) = line_segs(kind, line), m["x0"][kind]
+    right = m.get("right_kind", {}).get(kind, m["right"])   # v4: a Skills row is half a line (two columns)
     lines = wrap_lines(segs, x0, xr, right)
     lo, hi = right - 80, right + 80                  # smallest right edge that keeps this line count
     for _ in range(30):
@@ -761,7 +784,8 @@ ARCHETYPES = [("MLOps/platform", ("mlops", "platform", "ml platform"), ["VI", "P
 STATUS_RANK = {"Production": 0, "POC": 1}
 STOP = set("a an and or the of to for in on with by from as at is are be into via your our their its that this "
            "we you it how what when so than through using use e g i".split())
-EXCLUSIVE = [{"DT2a", "DT2b"}]
+EXCLUSIVE = [{"DT2a", "DT2b"},
+             {"MC2", "MC6"}]   # same sentence about mapping workflows and review points (token overlap 0.41)
 
 
 def tok_list(text: str) -> list[str]:
@@ -826,23 +850,38 @@ def best_overlap(text: str, phrases: list[str]) -> tuple[int, str]:
 def pick_skill_row(con: sqlite3.Connection, row: sqlite3.Row, terms: list[str], jd_tok: set[str]) -> dict[str, Any]:
     labels = [row["label"]] + [v.strip() for v in row["variants"].split("|") if v.strip()]
     lab = max(range(len(labels)), key=lambda i: (len(tokens(labels[i]) & jd_tok), -i))
-    items = []
+    items, all_items = [], []
     for it in con.execute("SELECT * FROM skill_row_items WHERE row_label=? ORDER BY ord", (row["label"],)):
         spell = [it["item"]] + json.loads(it["spellings"])
         hits = [terms_in(terms, sp) for sp in spell]
         k = max(range(len(spell)), key=lambda i: (len(hits[i]), -i))
         items.append({"ord": it["ord"], "sp": k, "text": spell[k], "hits": hits[k]})
-    while True:
-        tok = ",".join(f"{i['ord']}" + (f"~{i['sp']}" if i["sp"] else "") for i in items)
-        default = tok == ",".join(str(i) for i in range(len(items))) and len(items) == len(
-            con.execute("SELECT 1 FROM skill_row_items WHERE row_label=?", (row["label"],)).fetchall())
-        spec = f"{row['label']}:{lab}" + ("" if default else f"={tok}")
-        line = f"**{labels[lab]}:** " + " · ".join(i["text"] for i in items)
-        f = fit_line("skill_row", labels[lab], line)
-        if not f["over"] or len(items) == 1:
-            break
-        drop = min(range(len(items)), key=lambda i: (len(items[i]["hits"]), -len(items[i]["text"]), -i))
-        items.pop(drop)
+        all_items.append({"ord": it["ord"], "spell": spell})
+    n_all = len(items)
+
+    def rendered(its: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
+        tok = ",".join(f"{i['ord']}" + (f"~{i['sp']}" if i["sp"] else "") for i in its)
+        default = tok == ",".join(str(i) for i in range(len(its))) and len(its) == n_all
+        line = f"**{labels[lab]}:** " + " · ".join(i["text"] for i in its)
+        return (f"{row['label']}:{lab}" + ("" if default else f"={tok}"), fit_line("skill_row", labels[lab], line))
+
+    spec, f = rendered(items)
+    if f["over"]:
+        # v4: a row is half a line, so the whole row rarely fits. Fill it greedily — most JD hits first,
+        # shorter first among equals — and keep the library order on the page. (Dropping the least-hit
+        # item until the row fits kept one long 1-hit item and threw away five short ones.)
+        kept: list[dict[str, Any]] = []
+        for it in sorted(items, key=lambda i: (-len(i["hits"]), len(i["text"]), i["ord"])):
+            trial = sorted(kept + [it], key=lambda i: i["ord"])
+            if not rendered(trial)[1]["over"]:
+                kept = trial
+        if not kept:   # no item fits in its JD spelling: any spelling of any item that does
+            alts = [{"ord": a["ord"], "sp": k, "text": sp, "hits": terms_in(terms, sp)}
+                    for a in all_items for k, sp in enumerate(a["spell"])]
+            alts = [a for a in alts if not rendered([a])[1]["over"]]
+            kept = [max(alts, key=lambda a: (len(a["hits"]), -len(a["text"]), -a["ord"]))] if alts else items[:1]
+        items = kept
+        spec, f = rendered(items)
     hit = sorted({t for i in items for t in i["hits"]}, key=terms.index)
     return {"spec": spec, "label": labels[lab], "hits": hit, "fit": f}
 
@@ -926,7 +965,9 @@ def suggest_picks(con: sqlite3.Connection, app_dir: Path, archetype: str | None 
     for c in cards:
         for _ in range(per_card):
             take(c)
-    while sum(len(v) for v in chosen.values()) < 6:   # a short card hands its slot to the best other card
+    # a short card hands its slot to the best other card; template v4 has room for a 7th bullet
+    # (two-column Skills), which only a 3-card CV can use (≤ 3 per card)
+    while sum(len(v) for v in chosen.values()) < metrics().get("target_bullets", 6):
         spare = [(c, next((x for x in cand[c] if ok(x)), None)) for c in cards if len(chosen[c]) < 3]
         spare = [(c, x) for c, x in spare if x]
         if not spare:
@@ -996,7 +1037,7 @@ def suggest_picks(con: sqlite3.Connection, app_dir: Path, archetype: str | None 
             "n_duties": len(duties), "picks": picks, "why": why, "fit": fit_picks(con, picks), "ranked": ranked}
 
 
-TPL = ROOT / "cv" / "template" / "CV_template_v3.md"
+TPL = ROOT / "cv" / "template" / "CV_template_v4.md"
 
 
 def polish_picks(con: sqlite3.Connection, terms: list[str], jc: dict[str, Any], sc: dict[str, Any],
@@ -2615,7 +2656,7 @@ def selftest(con: sqlite3.Connection) -> bool:
         try:
             r = suggested[jd] = suggest_picks(con, recorded_dir(con, jd))
             n_b = sum(1 for l in render_lines(con, r["picks"])[1] if l.startswith("- **"))
-            good = r["fit"]["ok"] and 5 <= n_b <= 6
+            good = r["fit"]["ok"] and 5 <= n_b <= 7
         except (PickError, FileNotFoundError) as e:
             good, n_b = False, f"error {e}"
         notes.append(f"{jd} {n_b} bullets {'fits' if good else 'FAILS'}")

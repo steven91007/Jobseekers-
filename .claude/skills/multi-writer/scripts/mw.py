@@ -88,8 +88,10 @@ The candidate's cover letter template is fixed except for these slots. Write bot
    (`write`), then the CV's top Skills nouns. Achievement sentence = ONE project from the plan's `cv_cards`
    (same project name, users, scale as the CV), built from that card's bullets; name the remaining
    `letter_should_name` concepts there only where that card's bullets prove them. ≤ 2 metrics, each already
-   on the CV or CONF-confirmed; MaterialCheck is a POC (never "in production"). End with an ownership
+   on the CV or CONF-confirmed; MaterialCheck: only phase 1 is live (CONF-an; never imply phases 2–3 shipped). End with an ownership
    sentence. Each JD term once — no stuffing.
+Never state a gap (candidate's rule 2026-11-24): nothing the candidate lacks, has not done or still has to learn
+("I have not yet …", "eager to learn …", "my experience is mainly …"). A JD skill the CV does not prove is left out.
 Letter plan (from the keyword check of CV vs JD):
 {plan}
 Reply ONLY with JSON: {{"company_line": "...", "experience": "..."}}""",
@@ -112,7 +114,7 @@ SOURCES: card fact / CV bullet / CONF id per clause""",
 
     "qa": """## Task: three application-form answers
 Answer the three questions an online application form for this job asks. First person, plain English,
-facts only from the CV / confirmations; no metric that is not there; MaterialCheck is a POC. The company
+facts only from the CV / confirmations; no metric that is not there; MaterialCheck: only phase 1 is live (CONF-an). The company
 and role facts come from the JD. Stay within the word limits.
 Q1 (≤ 120 words): Why do you want to work at {company}, and why this role?
 Q2 (≤ 150 words): Describe a project you owned end to end — the problem, what you built, and the outcome.
@@ -211,6 +213,31 @@ def job_head(app: Path) -> tuple[str, str]:
     return m.group(1).strip(), re.sub(r"\s*\((?:[mwfdx]/?)+\)\s*$", "", m.group(2)).strip()
 
 
+CJK = re.compile(r"[　-〿一-鿿＀-￯]")
+ACRONYM = re.compile(r"^(?:[A-Z]{1,3}|[A-Z]*\d[A-Z\d]*|LLMS?|MLOPS|APIS?|RAG|NLP|SAAS)$")
+
+
+def english_title(app: Path, jd_title: str) -> str:
+    """The English CV's Summary opens with an English title. A Chinese posting's title (2026-11-24:
+    'FDE(AI)前線整合工程師(部分遠端) with 6 years…') is replaced by the headline's role part (line 2 of 03_cv.md,
+    the English JD title) in title case, else by the brief's title (01_jd.md item 1) without its Chinese parts."""
+    if not CJK.search(jd_title or ""):
+        return jd_title
+    lines = read(app / "03_cv.md").splitlines()
+    head = re.sub(r"\*", "", lines[1] if len(lines) > 1 else "").split("|")[0].strip()
+    if head and not CJK.search(head):
+        return " ".join(w if ACRONYM.match(w.strip("()")) else w.capitalize() for w in head.split())
+    for line in read(app / "01_jd.md").splitlines():
+        m = re.match(r"1\.\s*\*\*(.+?)\*\*", line)
+        if m:
+            t = re.sub(r"\s*[(（][^)）]*[\u4e00-\u9fff][^)）]*[)）]", "", m.group(1))
+            t = " / ".join(x.strip() for x in t.split(" / ") if x.strip() and not CJK.search(x)).strip(" ·")
+            if t and t.count("(") == t.count(")"):
+                return t
+            break
+    return jd_title
+
+
 def card_facts(code: str) -> str:
     out = subprocess.run([sys.executable, str(ROOT / ".claude/skills/tailor-cv/scripts/library_db.py"), "card", code],
                          capture_output=True, text=True).stdout
@@ -249,6 +276,8 @@ def write_prompt(d: Path, block: str, app: Path, company: str, jd_title: str, **
 def prompt_cmd(a) -> None:
     company, title = job_head(a.app)
     company, title = a.company or company, a.title or title
+    if a.block == "summary":  # the English CV never opens with a Chinese title
+        title = english_title(a.app, title)
     if not (company and title):
         raise SystemExit("could not read '# Company · Title' from 01_jd.md — pass --company/--title")
     qs = [tuple(x) for x in json.loads(read(a.questions))] if a.questions else None

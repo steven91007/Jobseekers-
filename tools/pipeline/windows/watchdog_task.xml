@@ -1,0 +1,67 @@
+<?xml version="1.0"?>
+<!-- Pipeline watchdog (alerts only). register_watchdog_task.ps1 fills __SCRIPT__ / __DISTRO__ / __REPO__ and registers it for the current user. -->
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>求職 pipeline 看門狗:卡住、沒跑、連續失敗時跳 Windows 通知並寫 data/pipeline/alerts/(只通知,不重跑)</Description>
+    <URI>\AI Pipeline Watchdog</URI>
+  </RegistrationInfo>
+  <Triggers>
+    <!-- 06:30 / 09:00 / 13:30 / 18:30 Asia/Taipei, every day: after the 04:00 pipeline, the morning run, the 13:00 Chrome step and in the evening -->
+    <CalendarTrigger>
+      <StartBoundary>2026-12-03T06:30:00+08:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+    </CalendarTrigger>
+    <CalendarTrigger>
+      <StartBoundary>2026-12-03T09:00:00+08:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+    </CalendarTrigger>
+    <CalendarTrigger>
+      <StartBoundary>2026-12-03T13:30:00+08:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+    </CalendarTrigger>
+    <CalendarTrigger>
+      <StartBoundary>2026-12-03T18:30:00+08:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <!-- WSL distros belong to the user's logon session: "run whether logged on or not" (S4U/Password) makes
+           wsl.exe fail or start without the user's distro, so the task runs only while the user is logged on
+           (a locked screen is fine). -->
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <!-- run as soon as possible after a missed start (PC off at 04:00, or the wake failed) -->
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <!-- no wake: a sleeping PC runs nothing to watch; StartWhenAvailable catches up after wake -->
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>powershell.exe</Command>
+      <Arguments>-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command "wsl.exe -d '__DISTRO__' --cd '__REPO__' -- bash -l -c 'python3 tools/pipeline/watchdog.py'"</Arguments>
+    </Exec>
+  </Actions>
+</Task>
