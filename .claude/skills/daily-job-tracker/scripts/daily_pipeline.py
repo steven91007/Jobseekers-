@@ -5,7 +5,7 @@
     python3 daily_pipeline.py --only search|interest|cv|summary [--force]
 
 Steps
-  a) search   careers.py (company careers pages, first source; real runs only), indeed.py (Indeed connector, second; real runs only), then headless `claude -p "/daily-job-tracker --hours N --pipeline"` → jobs JSON, plus freehire.py (public
+  a) search   careers.py (company careers pages, first source; real runs only), indeed.py (Indeed connector, second; once a week, real runs only), then headless `claude -p "/daily-job-tracker --hours N --pipeline"` → jobs JSON, plus freehire.py (public
               API, real runs only) → dedupe against every Sheet tab → one row per job advertised in several cities
               (consolidate) → score_jobs.py → pipeline_append (每日職缺). Jobs per source go to the ledger
               (by_source); source_health() turns a source that went quiet into a summary line.
@@ -26,7 +26,7 @@ Idempotent: data/pipeline/runs/<date>.json records each step and each job's sub-
 a rerun resumes where it stopped and never duplicates; the Sheet dedupes by URL as well. Never submits an
 application. Logs: data/pipeline/logs/.
 
-Env: PIPELINE_CAREERS=0 (careers pages off) · PIPELINE_INDEED=0 (Indeed connector off) · PIPELINE_MAX_CV=5 · PIPELINE_MAX_ATTEMPTS=2 · PIPELINE_HOURS=48 · PIPELINE_CV_TIMEOUT=5400 (s) ·
+Env: PIPELINE_CAREERS=0 (careers pages off) · PIPELINE_INDEED=0 (Indeed connector off; `daily` = every day instead of weekly) · PIPELINE_MAX_CV=5 · PIPELINE_MAX_ATTEMPTS=2 · PIPELINE_HOURS=48 · PIPELINE_CV_TIMEOUT=5400 (s) ·
 PIPELINE_DATA=<repo>/data/pipeline · PIPELINE_BROWSER_JD=0 (no Chrome fallback) · PIPELINE_MODEL=opus · CLAUDE_BIN=claude · CODEX_BIN=codex · AI_JOB_TRACKER_SHEET_CONFIG.
 """
 import argparse
@@ -382,7 +382,8 @@ BOARDS = [("Arbeitnow", r"arbeitnow\."), ("Built In", r"builtin"), ("GermanTechJ
           ("WeAreDevelopers", r"wearedevelopers\."), ("LinkedIn", r"linkedin\.com"),
           ("Indeed", r"(?:^|\.)indeed\.")]
 # the skill's must-see sources (SKILL.md §1 地點) plus freehire: silence from one of them is worth a line
-MUST_SEE = ["Indeed", "Arbeitnow", "GermanTechJobs", "EnglishJobs.de", "Berlin Startup Jobs", "StepStone", "LinkedIn", "freehire"]
+# (not Indeed: it is searched once a week, and indeed.py reports its own failures)
+MUST_SEE = ["Arbeitnow", "GermanTechJobs", "EnglishJobs.de", "Berlin Startup Jobs", "StepStone", "LinkedIn", "freehire"]
 HEALTH_DAYS = 7
 
 
@@ -500,8 +501,8 @@ def step_search(ctx):
         known_file.write_text("\n".join(sorted(known | {score_jobs.url_key(j["url"]) for j in official["jobs"]})),
                               encoding="utf-8")  # the agent need not look for these again
     ind = {"jobs": [], "errors": []}
-    if getattr(ctx, "live_fetch", False) and os.environ.get("PIPELINE_INDEED") != "0":
-        ind = indeed.search(hours, indeed.tracked(ctx.sheet), log=ctx.log)
+    if getattr(ctx, "live_fetch", False) and os.environ.get("PIPELINE_INDEED") != "0" and indeed.due(ctx.day):
+        ind = indeed.search(max(hours, indeed.WINDOW), indeed.tracked(ctx.sheet), log=ctx.log)
         ctx.cost += ind["cost"]
         for e in ind["errors"]:
             ctx.failures.append({"url": "", "step": "Indeed 來源", "reason": e})
@@ -551,6 +552,8 @@ def step_search(ctx):
                                                   f"同一職缺同時刊登於 {len(j['_cities'])} 個城市:{'、'.join(j['_cities'])}")
         rows.append(row)
     added = ctx.sheet.update("pipeline_append", rows=rows)["added"] if rows else []
+    if "listed" in ind:
+        indeed.ran(ctx.day, ind["listed"])
     if ind["jobs"]:  # after the Sheet write: a failed run brings them again tomorrow
         indeed.remember([j for j, sc in zip(fresh, scored) if j.get("source") == "indeed" and not sc.get("error")])
     added_keys = {score_jobs.url_key(a["url"]) for a in added}

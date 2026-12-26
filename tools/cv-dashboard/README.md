@@ -159,7 +159,7 @@ Built for reviewing from a phone over Tailscale while the browser runs on this P
 Answers: `scripts/seed_apply_answers.py` stores the candidate's standing answers in the plugin's answer memory
 (`~/.job-apply/answers.json`, 0600, written through `job-apply-store.py answer-put`). The candidate consented
 on 2026-10-31 to both filling and remembering them. The answers are how-did-you-hear "LinkedIn" (else Job board,
-else Online), disability "No", gender "Male", data-protection consent ticked, certificates left empty, and a
+else Online), disability and gender from the private `cv/profile/standing_answers.md`, data-protection consent ticked, certificates left empty, and a
 salary rule: middle option of a range, 0 in a free number field, never an invented figure. The fill run
 writes free-text questions itself (English, max 120 words, source `generated`). Facts may come only from
 `cv/profile/library_seed.json`, `candidate_confirmations.md` and `library_db.py cards|card|bullet`, preferring

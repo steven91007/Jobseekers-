@@ -101,7 +101,7 @@ argument-hint: "[--hours 48] [--countries DE,NL,IE,UK,AU] [--pipeline]"
 - 若**只找得到 LinkedIn 連結**、無法確認細節:可以收錄,但未知欄位填 `未確認(僅 LinkedIn)`,priority 最多 3,並在摘要中標明。
 
 ### 2c. Indeed(官網之後、其他來源之前)
-- 由 `indeed.py` 透過 **Indeed 官方連接器**搜尋(使用者 2026-12-25 指定)。`--pipeline` 模式由 `daily_pipeline.py` 在你之前跑完,**你不必、也不要另外搜尋 Indeed**。
+- 由 `indeed.py` 透過 **Indeed 官方連接器**搜尋(使用者 2026-12-25 指定)。`--pipeline` 模式由 `daily_pipeline.py` 在你之前查,**每週一次**(使用者 2026-12-26 指定),**你不必、也不要另外搜尋 Indeed**。
 - 手動執行本 skill 時,用 `/indeed-search` 的步驟取得清單。
 - **不要打開 Indeed 的頁面**(robots.txt 禁止),也不要用其他方法繞過。只有 Indeed 短網址的職缺,JD 全文在 `data/pipeline/jd/`。
 

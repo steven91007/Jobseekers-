@@ -199,6 +199,28 @@ class Daily(Base):
         self.assertEqual(self.called.call_args[0][1], {"ct:old|mlengineer"})  # the Sheet's jobs are known by name
         self.assertEqual(list(I.load_seen()), ["ct:zedgmbh|aiengineer"])
 
+    def test_once_a_week(self):
+        day = lambda n: f"2026-12-{n:02d}"  # noqa: E731
+        self.assertTrue(I.due(day(1)))
+        I.ran(day(1), 144)
+        self.assertEqual([n for n in range(1, 10) if I.due(day(n))], [8, 9])
+
+    def test_a_refused_search_is_tried_again_for_three_days(self):
+        day = lambda n: f"2026-12-{n:02d}"  # noqa: E731
+        for n in (1, 2, 3):
+            self.assertTrue(I.due(day(n)))
+            I.ran(day(n), 0)
+        self.assertEqual([n for n in range(3, 10) if I.due(day(n))], [8, 9])
+        I.ran(day(8), 0)
+        I.ran(day(8), 5)
+        I.ran(day(8), 0)  # a second run on one day does not undo the first
+        self.assertFalse(I.due(day(9)))
+
+    def test_the_daily_run_searches_only_when_due(self):
+        I.ran(DAY.isoformat(), 9)
+        self.assertNotIn("listed", self.step({"PIPELINE_INDEED": ""})["indeed"])
+        self.assertIn("listed", self.step({"PIPELINE_INDEED": "daily"})["indeed"])
+
     def test_the_switch_turns_it_off(self):
         self.step({"PIPELINE_INDEED": "0"})
         self.called.assert_not_called()
