@@ -1,7 +1,8 @@
 # Inbox rules — which mails count, how they are classified, what status is proposed
 
-Used by `morning.py inbox` and `run --inbox`. Nothing here writes anything: the digest lists proposals and
-the candidate changes 狀態 in the Sheet (or tells Claude to) by hand.
+Used by `morning.py inbox` and `run --inbox`. Without `run --apply` nothing here writes anything: the digest
+lists proposals and the candidate changes 狀態 in the Sheet (or tells Claude to) by hand. With `--apply` see
+"Auto-apply" below.
 
 ## Gmail query (`morning.py gmail_query`, local Google login; the connector fallback uses the same)
 
@@ -26,6 +27,24 @@ after:<start> -from:me -category:promotions -category:social
 counts as an alert unless its subject is about the candidate's own application ("your application",
 "application was sent / viewed", Bewerbung, "you applied", interview). Marketing subjects also count, from
 any sender: webinar, newsletter, digest, event, "% off", register now, save the date, whitepaper.
+
+## LinkedIn mail: three buckets (the candidate's split, 2026-11-06)
+
+| Bucket | Senders / signal | Kind | Gmail label |
+|---|---|---|---|
+| Application notification | `jobs-noreply@linkedin.com` with "your application was sent to" (ack), "was viewed" or template id `email_jobs_job_application_viewed` (ack, "linkedin viewed"), template id `email_jobs_application_rejected` — subject "Your application to <role> at <company>" (rejection) | ack / rejection | 工作投遞 |
+| Recruiter message | `inmail-hit-reply@`, `hit-reply@` ("Message replied: …"), `messaging-digest-noreply@`, `messages-noreply@` | message | LinkedIn 工作訊息 |
+| Job alert / marketing | every other LinkedIn mail ("X is hiring", "apply now to", events) | other, dropped | none |
+
+- **Notifications are read from LinkedIn's template id / fixed subject, not by Jev** (classifier `linkedin`, prob 1.0):
+  the mail text is only a boilerplate header, on which Jev answered "rejection 0.72" (review). They map to a tracker
+  row and take part in proposals and auto-apply like any other reply.
+- **Messages never map to a tracker row and never propose a status**, even when the recruiter writes "can we move
+  our call": they are not replies on an application. InMail and message replies are sent to Jev with one question
+  (`jev_questions.MESSAGE_NOUL`: is this a personal message about a job or a hiring conversation?). ≤ 0.4 → `other`,
+  dropped (a paid-consultation request); anything else → `message`. Plain DM notifications ("X just messaged you")
+  carry no content and are never sent to Jev: `message` by rule.
+- The digest lists messages on one line of their own ("LinkedIn messages (n, not application replies)").
 
 ## Which mails are kept
 
@@ -112,6 +131,32 @@ Status means **the furthest stage reached** (memory note german-plan-notion). It
 | ack | other | none |
 
 A mail from a company with no tracker row is listed as "no matching application — check by hand".
+
+## Auto-apply (`run --apply`, the scheduled run since 2026-11-05)
+
+A proposal is written without asking only when **all** of these hold; otherwise it stays a proposal and the
+digest shows `[not auto: <reason>]`:
+
+1. the answer is Jev's (not regex, not a regex fallback) with probability ≥ `--min-prob` (default 0.95);
+2. the company match is sure (no "company unsure") and the mail maps to one tracker row (no "role not in tracker");
+3. the row has a sent date and the mail is not older than it — a rejection for an earlier application to the
+   same company (an October mail vs a November application) is never applied;
+4. at write time the 公司 cell of that row still holds the same company, and the status is a dropdown option;
+5. the proposal is not an offer: 收到Offer is always yours to record (2026-11-09, from ai-job-search's rule that
+   accepting or declining is the candidate's decision, never inferred from mail);
+6. the mails about that row agree: a rejection and an interview / offer mail in the same run are both held as
+   "conflicting mails" for you. When they agree, the rejection or the furthest stage is written, not simply the
+   newest mail (a later ack never overwrites an interview);
+7. at write time `sheets_api.py refuse_status` refuses to move 狀態 backwards (第一關面試 → 履歷送出) or to touch a
+   final status (被拒絕, 不考慮, Offer).
+
+What is written (`sheets_api.py` action `status_rows`): 狀態, one 求職過程 line
+`MM/DD <狀態> (信件自動判讀 Jev 0.99: <kind>)`, and 結束追蹤日期 = the mail date for 被拒絕 when the cell is empty.
+If the row links a Notion 投遞紀錄 page (投遞表單 column Notion), 最遠關卡 is set there too and the note is added to
+備註. One row gets one write per run (the newest eligible mail). The proposal table above still decides the target
+status, so the furthest stage is never downgraded. To undo: set 狀態 back in the Sheet; the mail then shows as a
+proposal again on the next run and is re-applied — delete the 求職過程 line and tell Claude to exclude the mail if
+the call was wrong.
 
 ## ATS / recruiting sender domains
 

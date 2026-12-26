@@ -66,7 +66,38 @@ NOULS = {
 }
 COMPANY_CHOICE = "Which company in `candidate_companies` is the employer this email is about?"
 
-KINDS = ("rejection", "interview", "offer", "request", "ack", "other")   # same names as the regex classifier
+KINDS = ("rejection", "interview", "offer", "request", "ack", "message", "other")   # same names as the regex classifier
+
+# Asked alone, and only about LinkedIn person-to-person mail (InMail, message replies): 2026-11-06, the candidate wants
+# recruiter messages kept apart from real application replies. The sender decides the bucket (never a tracker status);
+# Jev decides whether the message is about a job at all. Its own version hash, so NOULS answers stay cached.
+MESSAGE_NOUL = (
+    "Is `email` a personal message to the candidate about a job opportunity or an ongoing hiring conversation?",
+    "A recruiter or hiring contact writes to the candidate directly, e.g. a LinkedIn InMail that presents a role, or a "
+    "reply in such a conversation, such as arranging or moving a call",
+    "It is not about a job for the candidate, e.g. a sales pitch, a paid consultation or survey request, or a "
+    "networking note; or it is an automated notification or a list of job openings",
+)
+
+
+def message_questions() -> dict:
+    ins, t, f = MESSAGE_NOUL
+    return {"job_message": {"type": "noul", "instructions": ins, "criteria": {"true": t, "false": f}}}
+
+
+def decide_message(answers: dict) -> dict:
+    """LinkedIn message → 'message' (job-related: yes or unsure — the candidate reads it on LinkedIn) or 'other'."""
+    p = (answers.get("job_message") or {}).get("noul")
+    b = band(p)
+    if b == "no":
+        return {"kind": "other", "prob": p, "band": "no", "why": "not_job_message"}
+    return {"kind": "message", "prob": p, "band": b, "why": "job_message" if b == "yes" else "job_message?"}
+
+
+def message_version() -> str:
+    import hashlib
+    import json
+    return hashlib.sha1(json.dumps([MODEL, MESSAGE_NOUL], ensure_ascii=False).encode()).hexdigest()[:12]
 
 
 def questions(candidates: list[dict]) -> dict:
