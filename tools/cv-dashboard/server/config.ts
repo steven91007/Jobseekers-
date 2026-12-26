@@ -34,6 +34,19 @@ export function resolveAppDir(dir: string): string {
   return path.isAbsolute(norm) ? norm : path.join(REPO_ROOT, norm);
 }
 
+const COUNTRY_ALIASES: Record<string, string> = {
+  tw: "Taiwan", 台灣: "Taiwan", 臺灣: "Taiwan", "taiwan (r.o.c.)": "Taiwan", uk: "United Kingdom", "great britain": "United Kingdom",
+  england: "United Kingdom", de: "Germany", deutschland: "Germany", nl: "Netherlands", "the netherlands": "Netherlands",
+  ie: "Ireland", czechia: "Czech Republic",
+};
+
+/** Country folder under cv/applications and cv/cover_letters (= library_db.country_dir): "United Kingdom" → "United-Kingdom". */
+export function countryDir(country: string | null | undefined): string {
+  const c = String(country ?? "").trim();
+  const name = COUNTRY_ALIASES[c.toLowerCase()] ?? c;
+  return name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "Other";
+}
+
 export function relToRepo(abs: string): string {
   return path.relative(REPO_ROOT, abs).split(path.sep).join("/");
 }

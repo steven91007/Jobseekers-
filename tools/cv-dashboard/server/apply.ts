@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ApplyField, ApplyInfo, ApplyState, ApplyStatusFile, ClaudeRun } from "../shared/types.js";
 import type { AppRec } from "./db.js";
-import { DASHBOARD_DIR, DATA_DIR, PYTHON, REPO_ROOT } from "./config.js";
+import { countryDir, DASHBOARD_DIR, DATA_DIR, PYTHON, REPO_ROOT } from "./config.js";
 import { findPdf, readJson, readText } from "./artifacts.js";
 
 export const APPLY_DIR = path.join(DATA_DIR, "apply");
@@ -88,16 +88,32 @@ export interface CoverLetter {
   scored: boolean;
 }
 
-/** Newest letter folder whose <Co> segment matches the application (jd key, company, or its first word). */
-export function findCoverLetter(rec: Pick<AppRec, "jd" | "company">): CoverLetter | null {
+/** The letter folder with the application folder's own name (Taiwan folders have Chinese <Co> segments since
+ *  2026-11-18), else the newest letter folder whose <Co> segment matches (jd key, company, or its first word). */
+export function findCoverLetter(rec: Pick<AppRec, "jd" | "company"> & Partial<Pick<AppRec, "dir">>): CoverLetter | null {
   if (!existsSync(COVER_LETTERS_DIR)) return null;
+  const same = rec.dir ? path.basename(rec.dir.replace(/\/+$/, "")) : "";
+  if (same) {
+    for (const p of [path.join(COVER_LETTERS_DIR, same), ...readdirSync(COVER_LETTERS_DIR).map((t) => path.join(COVER_LETTERS_DIR, t, same))]) {
+      if (!existsSync(p) || !statSync(p).isDirectory()) continue;
+      const pdf = readdirSync(p).find((n) => /^CoverLetter_.*\.pdf$/i.test(n));
+      const txt = existsSync(path.join(p, "letter.txt")) ? path.join(p, "letter.txt") : null;
+      if (pdf || txt) return { dir: p, pdf: pdf ? path.join(p, pdf) : null, txt, scored: existsSync(path.join(p, "review.md")) };
+    }
+  }
   const want = new Set([rec.jd, rec.company, rec.company?.split(/\s+/)[0]].filter(Boolean).map((x) => String(x).toLowerCase()));
-  const dirs = readdirSync(COVER_LETTERS_DIR)
-    .filter((d) => /^\d{8}_[^_]+_/.test(d) && want.has(d.split("_")[1].toLowerCase()))
-    .sort()
+  // cv/cover_letters/<dir> (old flat layout) or cv/cover_letters/<Country>/<dir>
+  const all: string[] = [];
+  for (const top of readdirSync(COVER_LETTERS_DIR)) {
+    const p = path.join(COVER_LETTERS_DIR, top);
+    if (/^\d{8}_/.test(top)) all.push(p);
+    else if (statSync(p).isDirectory()) for (const d of readdirSync(p)) all.push(path.join(p, d));
+  }
+  const dirs = all
+    .filter((p) => { const d = path.basename(p); return /^\d{8}_[^_]+_/.test(d) && want.has(d.split("_")[1].toLowerCase()); })
+    .sort((a, b) => path.basename(a).localeCompare(path.basename(b)))
     .reverse();
-  for (const d of dirs) {
-    const dir = path.join(COVER_LETTERS_DIR, d);
+  for (const dir of dirs) {
     if (!statSync(dir).isDirectory()) continue;
     const pdf = readdirSync(dir).find((n) => /^CoverLetter_.*\.pdf$/i.test(n));
     const txt = existsSync(path.join(dir, "letter.txt")) ? path.join(dir, "letter.txt") : null;
@@ -251,7 +267,7 @@ export function prepareApply(rec: AppRec, dir: string, url: string): ApplyPlan {
     const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
     const role = (rec.title || "Role").replace(/\(.*?\)/g, "").trim().replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
     const co = (rec.jd || rec.company).replace(/[^A-Za-z0-9]+/g, "");
-    coverGenerate = { dir: path.join(COVER_LETTERS_DIR, `${stamp}_${co}_${role}`), jdFile };
+    coverGenerate = { dir: path.join(COVER_LETTERS_DIR, countryDir(rec.country), `${stamp}_${co}_${role}`), jdFile };
   }
   const mcpConfig = path.join(outDir, "mcp.json");
   const args = ["-y", PLAYWRIGHT_MCP, "--cdp-endpoint", CDP_ENDPOINT, "--output-dir", outDir];
