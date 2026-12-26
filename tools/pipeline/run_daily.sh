@@ -9,4 +9,5 @@ mkdir -p data/pipeline/logs
   pipeline_status=$?
   echo "=== $(date '+%F %T') scheduler end (exit $pipeline_status) ==="
 } >> data/pipeline/logs/scheduler.log 2>&1
+python3 tools/pipeline/watchdog.py >> data/pipeline/logs/scheduler.log 2>&1  # alert right away if the run ended badly
 exit "$pipeline_status"
