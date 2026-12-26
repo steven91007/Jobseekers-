@@ -6,12 +6,13 @@ failure returns no jobs plus an error that the daily summary shows; the run neve
 
 Queries: AI / ML / LLM titles, Python backend / platform titles, and German job titles (KI-Ingenieur,
 Softwareentwickler Python …). A German title does not mean the job needs German; `posting_language=en` keeps only
-postings written in English and german_gate.py still reads each JD. Countries DE / NL / IE / GB, the last N days.
+postings written in English and german_gate.py still reads each JD. Countries DE / NL / IE / GB / AU, the last N days.
 Titles at Staff / Lead / Principal / Head / Director / Manager level (and internships) are dropped here, the same
 rule as the skill. Each country is queried on its own: one combined query let ~900 UK hits crowd Germany out of the
 top 50 (2026-11-09: 2 DE jobs combined, 28 per country). Aggregator redirect pages with a truncated description
 (whatjobs, adzuna) are dropped. At most PIPELINE_FREEHIRE_MAX (25) jobs a day reach scoring, Germany first, then
-NL, IE, UK, newest first; the rest are counted, not scored.
+NL, IE, UK, newest first; the rest are counted, not scored. Australia (candidate, 2026-12-25) has 5 places of its own:
+as the last country it would never get one of the 25.
 
 Since 2026-11-27 the API leaves `url` empty and offers only a redirect (/api/v1/go/…) that robots.txt closes to programs.
 direct_url() builds the posting's own link from `source` + `external_id`; where that is not possible the job's freehire
@@ -34,7 +35,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 API = os.environ.get("FREEHIRE_API_URL", "https://freehire.me").rstrip("/") + "/api/v1/agent/jobs/search"
 UA = "job-pipeline (personal use; freehire source)"
-COUNTRIES = {"de": "德國", "nl": "荷蘭", "ie": "愛爾蘭", "gb": "英國"}
+COUNTRIES = {"de": "德國", "nl": "荷蘭", "ie": "愛爾蘭", "gb": "英國", "au": "澳洲"}
+OWN_PLACES = {"澳洲": 5}  # jobs a day and source, outside the shared cap
 QUERIES = [  # uppercase OR, at most 5 alternatives per query (the API's limit)
     "title:AI engineer OR title:machine learning engineer OR title:ML engineer OR title:LLM engineer OR title:applied AI",
     "title:AI platform OR title:MLOps OR title:agent engineer OR title:GenAI OR title:computer vision engineer",
@@ -155,16 +157,31 @@ def to_job(j):
     if not country:
         return None
     cities = j.get("cities") or []
+    city = cities[0] if cities else str(j.get("location") or "").split(",")[0].strip()
+    if len(j.get("countries") or []) > 1:  # "San Francisco" is not where the Australian opening is
+        import careers  # here, not above: careers imports this module
+        city = next((c for c in cities if careers.country_of(c) == country), "")
     posted = str(j.get("posted_at") or "")[:10] or None
     return {"company": str(j.get("company") or "").strip(), "title": title, "url": clean_url(url),
-            "city": cities[0] if cities else str(j.get("location") or "").split(",")[0].strip(),
+            "city": city,
             "country": country, "mode": MODES.get(str(j.get("work_mode") or "").lower(), "未註明"),
             "posted": posted, "linkedin_url": "", "jd": str(j.get("description") or "")[:JD_LIMIT], "source": "freehire"}
 
 
+def places(cap):
+    """take(job) → True while the job's country still has a place: OWN_PLACES countries their own, the others share `cap`."""
+    left = {**OWN_PLACES, None: cap}
+
+    def take(job):
+        k = job["country"] if job["country"] in OWN_PLACES else None
+        left[k] -= 1
+        return left[k] >= 0
+    return take
+
+
 def search(hours=48, queries=QUERIES, countries=COUNTRIES, limit=50, cap=None, getter=get, log=print):
     """{jobs, errors, raw, by_country, dropped}: each country queried on its own, deduped by URL, at most `cap`
-    jobs (default PIPELINE_FREEHIRE_MAX = 25), Germany first, newest first within a country. Never raises."""
+    jobs (default PIPELINE_FREEHIRE_MAX = 25) plus OWN_PLACES, Germany first, newest first within a country. Never raises."""
     cap = cap if cap is not None else int(os.environ.get("PIPELINE_FREEHIRE_MAX") or 25)
     days = max(1, math.ceil(hours / 24))
     found, seen, errors, raw, by_country = {c: [] for c in countries}, set(), [], 0, {}
@@ -189,9 +206,10 @@ def search(hours=48, queries=QUERIES, countries=COUNTRIES, limit=50, cap=None, g
                 found[c].append(job)
         by_country[countries[c]] = len(found[c])
     jobs = []
-    for c in countries:  # dict order = priority: DE, NL, IE, GB
+    for c in countries:  # dict order = priority: DE, NL, IE, GB, AU
         jobs += sorted(found[c], key=lambda j: j["posted"] or "", reverse=True)
-    kept, dropped = jobs[:cap], len(jobs) - min(cap, len(jobs))
+    kept = list(filter(places(cap), jobs))
+    dropped = len(jobs) - len(kept)
     log(f"freehire: {raw} 筆結果,{len(jobs)} 筆符合條件 {by_country},取 {len(kept)} 筆評分"
         + (f",{len(errors)} 個查詢失敗" if errors else ""))
     return {"jobs": kept, "errors": errors, "raw": raw, "by_country": by_country, "dropped": dropped}

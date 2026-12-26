@@ -63,7 +63,7 @@ class ScoreJobs(unittest.TestCase):
         self.assertIn("德語要求待確認", r["reasons"][-1])
 
     def test_taiwan_is_an_accepted_location(self):
-        self.assertIn("DE/NL/IE/UK/Taiwan", sj.RUBRIC)
+        self.assertIn("DE/NL/IE/UK/AU/Taiwan", sj.RUBRIC)
         self.assertIn("A job located in Taiwan is in scope", sj.CANDIDATE_FACTS)
 
     def test_summary_only_is_flagged(self):

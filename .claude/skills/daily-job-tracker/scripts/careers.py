@@ -10,9 +10,10 @@ Workday slugs are "tenant.wdN/Site". Set "enabled": false to stop following one.
 archived JDs, past runs and the last 30 days of freehire results; it never changes an entry that is already there. Repost agencies (REPOSTERS) are added
 disabled.
 
-Same rules as the skill: DE / NL / IE / GB, no Staff / Lead / Principal / Manager titles, jobs of the last N hours. A JD
+Same rules as the skill: DE / NL / IE / GB / AU, no Staff / Lead / Principal / Manager titles, jobs of the last N hours. A JD
 written in German that never mentions English is dropped here; every other language decision stays with german_gate.py.
-At most PIPELINE_CAREERS_MAX (25) jobs a day reach scoring: Germany first, at most 3 titles per company, newest first.
+At most PIPELINE_CAREERS_MAX (25) jobs a day reach scoring: Germany first, at most 3 titles per company, newest first;
+Australia has 5 places of its own (freehire.OWN_PLACES).
 Jobs already tracked are removed before the cap, so what is over the cap today can still come tomorrow.
 
     python3 careers.py --discover                  # build / extend the company list
@@ -48,7 +49,7 @@ MAX_DETAILS = 15  # detail requests per board and run (SmartRecruiters, Personio
 PER_COMPANY = 3
 JD_LIMIT = freehire.JD_LIMIT
 title_ok, OUR_JD = freehire.title_ok, freehire.OUR_JD  # one title rule for both sources
-PRIORITY = ["德國", "荷蘭", "愛爾蘭", "英國"]
+PRIORITY = ["德國", "荷蘭", "愛爾蘭", "英國", "澳洲"]
 WORKDAY_QUERIES = ["python", "machine learning", "AI engineer"]
 REPOSTERS = {"jobgether", "bjakcareer", "true-talent-solutions-partners"}  # other companies' jobs, or one ad in many countries
 
@@ -113,8 +114,9 @@ def discover(path=None, data=None, extra=None):
 
 
 # ---- places ------------------------------------------------------------------
-CODES = {"de": "德國", "nl": "荷蘭", "ie": "愛爾蘭", "gb": "英國", "uk": "英國"}
-COUNTRY_WORDS = [("德國", r"germany|deutschland"), ("荷蘭", r"netherlands|nederland|holland"),
+CODES = {"de": "德國", "nl": "荷蘭", "ie": "愛爾蘭", "gb": "英國", "uk": "英國", "au": "澳洲"}
+COUNTRY_WORDS = [("澳洲", r"australia|new south wales"),  # before the Wales of the UK
+                 ("德國", r"germany|deutschland"), ("荷蘭", r"netherlands|nederland|holland"),
                  ("愛爾蘭", r"(?<!northern )ireland"), ("英國", r"united kingdom|england|scotland|wales|northern ireland|\buk\b|\bgb\b")]
 CITY_WORDS = [
     ("德國", r"berlin|munich|münchen|hamburg|frankfurt|cologne|köln|stuttgart|düsseldorf|dusseldorf|leipzig|dresden|nuremberg|"
@@ -123,9 +125,10 @@ CITY_WORDS = [
     ("荷蘭", r"amsterdam|rotterdam|utrecht|eindhoven|the hague|den haag|delft|veldhoven|groningen|leiden|nijmegen|hilversum"),
     ("愛爾蘭", r"dublin|galway|limerick|\bcork\b"),
     ("英國", r"london|manchester|edinburgh|glasgow|cambridge|oxford|bristol|leeds|birmingham|belfast|cardiff|liverpool|sheffield"),
+    ("澳洲", r"sydney|melbourne|brisbane|perth|adelaide|canberra|hobart|gold coast"),
 ]
-# "Dublin, OH", "Cambridge, MA", "London, Ontario": a namesake across the Atlantic
-ELSEWHERE = re.compile(r"\b(?:USA?|U\.S\.|United States|Canada|Ontario|Australia|CA|MA|OH|ON|CT|NH|NJ|NY|TX|KY)\b")
+# "Dublin, OH", "Cambridge, MA", "London, Ontario", "Melbourne, FL": a namesake across the Atlantic
+ELSEWHERE = re.compile(r"\b(?:USA?|U\.S\.|United States|Canada|Ontario|Nova Scotia|FL|CA|MA|OH|ON|CT|NH|NJ|NY|TX|KY)\b")
 
 
 def country_of(text, code=""):
@@ -243,7 +246,7 @@ def ashby(c, get):
 
 def smartrecruiters(c, get):
     out, base = [], f"https://api.smartrecruiters.com/v1/companies/{c['slug']}/postings"
-    for code in ("de", "nl", "ie", "gb"):
+    for code in ("de", "nl", "ie", "gb", "au"):
         for offset in (0, 100):  # newest first; two pages per country cover the window
             page = json.loads(get(f"{base}?limit=100&offset={offset}&country={code}"))
             for j in page.get("content") or []:
@@ -409,7 +412,7 @@ def title_key(job):
 
 
 def pick(jobs, cap):
-    """At most `cap` jobs: Germany first, newest first; PER_COMPANY titles per company; one title in several cities is
+    """At most `cap` jobs plus OWN_PLACES: Germany first, newest first; PER_COMPANY titles per company; one title in several cities is
     one job with `_cities`."""
     jobs = sorted(jobs, key=lambda j: j["posted"] or "", reverse=True)
     jobs.sort(key=lambda j: PRIORITY.index(j["country"]))
@@ -421,9 +424,9 @@ def pick(jobs, cap):
             continue
         groups[k] = [j["city"]]
         order.append((k, j))
-    out = []
+    out, take = [], freehire.places(cap)
     for k, j in order:
-        if per.get(k[0], 0) >= PER_COMPANY or len(out) >= cap:
+        if per.get(k[0], 0) >= PER_COMPANY or not take(j):
             continue
         per[k[0]] = per.get(k[0], 0) + 1
         cities = list(dict.fromkeys(x for x in groups[k] if x))
