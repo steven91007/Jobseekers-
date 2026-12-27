@@ -303,3 +303,18 @@ run-job-search                      span       input：搜尋需求 · output：
 .venv/bin/python -m pytest tests/        # 離線：來源、儲存、報告、agent 迴圈、Langfuse span 結構
 .venv/bin/python tests/test_pusher.py    # Discord bot 的情境腳本
 ```
+
+## 大學官網博士職缺(德國、荷蘭)
+
+`python -m phd` 直接讀 94 所德國、荷蘭大學的職缺頁(不經求職網站、不用 LLM、不需登入),輸出 `reports/phd_YYYY-MM-DD.xlsx` 與 `.md`:近 7 天刊登、AI/資工相關、全部開放中、各校狀態。
+
+```bash
+python -m phd                       # 全部大學,約 1–3 分鐘
+python -m phd --days 14             # 放寬「近期」天數
+python -m phd --only tum,delft,tue  # 只跑幾所
+```
+
+- 大學清單在 `phd/universities.txt`,一校一行,新增或修網址改這裡。
+- 德國多數博士職以「Wissenschaftliche Mitarbeiter」刊登;程式會打開內文,有提到可攻讀博士才收。
+- 遵守 robots.txt,同一網站一次只送一個請求;拒絕自動讀取或靠 JavaScript 載入的學校列為「請手動看」。
+- 沒標刊登日的頁面靠 `data/phd/seen.json` 記錄,第二次執行起就能看出新職缺。
