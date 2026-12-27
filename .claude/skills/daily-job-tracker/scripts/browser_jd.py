@@ -121,7 +121,7 @@ on run argv
     repeat 20 times
       delay 2
       try
-        set body to text of document 1 of window id w
+        set body to text of document of window id w
       end try
       if (length of body) > 0 and (length of body) = prev then
         set stable to stable + 1
@@ -131,8 +131,13 @@ on run argv
       set prev to length of body
       if stable >= 2 then exit repeat
     end repeat
-    set t to name of document 1 of window id w
-    set u to URL of document 1 of window id w
+    try
+      set t to name of document of window id w
+      set u to URL of document of window id w
+    on error msg number n
+      close window id w
+      error msg number n
+    end try
     close window id w
   end tell
   return t & sep & u & sep & body
