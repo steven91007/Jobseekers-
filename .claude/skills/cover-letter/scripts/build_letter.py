@@ -1,7 +1,7 @@
 """Fill the cover-letter .docx template with per-job slots and export a PDF.
 
-Runs under the project's Windows venv (python-docx, docx2pdf, PyMuPDF). From WSL call it
-through build_letter.sh, which converts POSIX paths to Windows paths.
+Runs under the project's venv (python-docx, PyMuPDF; PDF: Word through docx2pdf on Windows, Pages on macOS).
+Call it through build_letter.sh, which picks the venv and, from WSL, converts POSIX paths to Windows paths.
 
     build_letter.py build --template T.docx --slots slots.json --out Letter.docx [--pdf]
     build_letter.py check --pdf Letter.pdf [--json out.json]
@@ -137,9 +137,16 @@ class _WordLock:
 
 
 def to_pdf(docx_path: Path) -> Path:
+    pdf_path = docx_path.with_suffix(".pdf")
+    if sys.platform == "darwin":
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tailor-cv" / "scripts"))
+        import pages_pdf
+
+        pages_pdf.convert(docx_path, pdf_path)
+        print(f"pdf    -> {pdf_path} (Pages)")
+        return pdf_path
     from docx2pdf import convert  # Word COM automation
 
-    pdf_path = docx_path.with_suffix(".pdf")
     with _WordLock():
         convert(str(docx_path), str(pdf_path))
     print(f"pdf    -> {pdf_path} (Word)")

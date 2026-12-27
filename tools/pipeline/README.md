@@ -38,7 +38,8 @@
 | `.claude/skills/daily-job-tracker/scripts/drive_upload.py` | Google Drive 上傳(`--drive-backfill`) |
 | `.claude/skills/daily-job-tracker/scripts/referral.py` | 內推候選解析 + 訊息範本 |
 | `tools/pipeline/windows/` | Task Scheduler XML、`register_task.ps1`、`run_pipeline.ps1`(保持不睡) |
-| `tools/pipeline/run_daily.sh` | 排程在 WSL 端的入口 |
+| `tools/pipeline/macos/schedule.py` | macOS 排程(launchd),見第 10 節 |
+| `tools/pipeline/run_daily.sh` | 排程的入口(WSL 與 macOS 共用) |
 | `tools/pipeline/fake_sheets/` | 測試用假 Google Sheets REST API(in-memory),`POST /` 用真正的 `sheets_api.py` 跑 action |
 | `tools/pipeline/tests/` | `python3 -m unittest discover -s tools/pipeline/tests` |
 
@@ -210,3 +211,48 @@ Windows 排程「Evening Awake」:每天 18:00 喚醒睡眠中的電腦,`windows
 - 改時間:`Set-ScheduledTask -TaskName "Evening Awake" -Trigger (New-ScheduledTaskTrigger -Daily -At "19:00")`;
   改結束時間:把動作參數 `-Until 22:00` 換掉(`Get-ScheduledTask "Evening Awake"` 查看)。
 - 移除:`Unregister-ScheduledTask -TaskName "Evening Awake" -Confirm:$false`
+
+## 10. 在 Mac 上執行(launchd + Pages)
+
+同一套流程也能在 macOS 跑。**同一時間只能有一台電腦開排程**,兩台都開會重複寫入同一份 Sheet。
+
+| 項目 | Windows | macOS |
+|---|---|---|
+| DOCX → PDF | Word(docx2pdf) | Pages(`tailor-cv/scripts/pages_pdf.py`) |
+| 讀不到的 JD | Chrome(UI Automation) | Safari(AppleScript,自己開的視窗,讀完關閉) |
+| 通知 | Windows toast | macOS 通知 |
+| 排程 | Task Scheduler | launchd(`tools/pipeline/macos/schedule.py`) |
+| 面試預判包的投影片預覽圖 | LibreOffice | 未支援(PPTX 與 PDF 可以產生) |
+
+**需要的軟體**:Pages(App Store)、Python 3.13、Node、`claude` 與 `codex`(都要登入)、Claude 外掛 `codex@openai-codex` 與 `notion@claude-plugins-official`(Notion 要登入),
+以及專案的 `.venv`:
+
+```bash
+uv venv --python 3.13 .venv
+uv pip install --python .venv/bin/python python-docx pymupdf pymupdf4llm python-pptx playwright openpyxl pyyaml lxml pillow
+.venv/bin/playwright install chromium-headless-shell
+uv pip install --python ~/.local/bin/python3 --break-system-packages google-auth-oauthlib requests   # Google 登入(流程用的 python3)
+```
+
+設定檔放在 `~/.config/ai-job-tracker/`(和 WSL 相同)。
+
+**字型**:把 Carlito 放進 `~/Library/Fonts`。Bahnschrift、Constantia、微軟正黑體、Segoe UI Symbol 是 Windows 字型;Mac 沒有時,
+只在轉 PDF 的暫存檔換成 DIN Alternate、Charter、蘋方、Apple Symbols,`.docx` 本身不變。
+
+**排程**:
+
+```bash
+python3 tools/pipeline/macos/schedule.py test        # 先測:在背景環境跑 Pages、Safari、通知(不碰 Sheet),權限視窗按「允許」
+python3 tools/pipeline/macos/schedule.py install     # 每日 04:00、平日早晨 07:30、看門狗 06:30/09:00/13:30/18:30,加上常駐的 dashboard
+python3 tools/pipeline/macos/schedule.py install dashboard   # 只裝 dashboard(不開排程)
+python3 tools/pipeline/macos/schedule.py status
+python3 tools/pipeline/macos/schedule.py run daily   # 現在跑一次(正式 Sheet)
+python3 tools/pipeline/macos/schedule.py uninstall
+```
+
+- 第一次轉 PDF 和第一次讀 Safari 時,macOS 會問是否允許控制該 App,要按「允許」。從終端機和從排程執行會各問一次。
+- **CV dashboard**:先執行一次 `cd tools/cv-dashboard && npm ci && npm run build && npx playwright install chromium`。常駐在 <http://localhost:5174>,
+  接正式 Sheet(只有你在頁面上操作時才寫入)。手機用 Tailscale 看:`tailscale serve --bg 5174`。改過 `src/` 要重新 build,改過 `server/` 要再跑一次 `install dashboard`。
+- **睡眠**:dashboard 常駐時會用 `caffeinate` 讓 Mac 不自動睡眠(螢幕可以關)。沒有裝 dashboard 的話:launchd 不會喚醒電腦,睡眠中錯過的排程會在醒來後補跑,關機時錯過的不會。請到「系統設定 → 能源」打開「顯示器關閉時防止自動進入睡眠」,
+  或執行 `sudo pmset -a sleep 0`。
+- 要保持登入(鎖定畫面沒問題),因為 Pages 需要圖形工作階段。

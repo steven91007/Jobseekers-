@@ -2,7 +2,7 @@
 """Pipeline watchdog: notices a stuck, dead or missing run and says so. It never kills, restarts or reruns anything.
 
     python3 tools/pipeline/watchdog.py            # check now, print alerts, write data/pipeline/alerts/<day>.json,
-                                                  # show a Windows toast when there is a new alert
+                                                  # show a desktop notification when there is a new alert
     python3 tools/pipeline/watchdog.py --json     # machine-readable; exit 1 when an alert is open
     python3 tools/pipeline/watchdog.py --no-toast
 
@@ -115,8 +115,17 @@ def check(now=None, data=None):
 
 
 def toast(title, body):
-    """Windows notification through PowerShell (WinRT toast). Best effort; the text goes in as base64."""
-    if os.environ.get("WATCHDOG_TOAST") == "0" or not os.path.exists(POWERSHELL):
+    """Desktop notification. Best effort: osascript on macOS, else a WinRT toast through PowerShell (text as base64)."""
+    if os.environ.get("WATCHDOG_TOAST") == "0":
+        return
+    if sys.platform == "darwin":
+        script = "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run"
+        try:
+            subprocess.run(["osascript", "-e", script, title, body], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return
+    if not os.path.exists(POWERSHELL):
         return
     b = lambda s: base64.b64encode(s.encode("utf-8")).decode()
     ps = f"""
