@@ -31,10 +31,19 @@ class Tidy(unittest.TestCase):
     def tidy(self, body):
         return pp.tidy(f"<w:document {NS}><w:body>{body}</w:body></w:document>".encode()).decode()
 
-    def test_boxed_right_tab_moves_in(self):
+    def test_no_space_above_the_second_column(self):
+        para = '<w:p><w:pPr><w:spacing w:before="120"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>'
+        out = self.tidy(para * 2 + '<w:sectPr><w:cols w:num="2"/></w:sectPr>')
+        first, second = out.split('w:type="column"')
+        self.assertIn('w:before="120"', first)
+        self.assertNotIn('w:before="120"', second)
+
+    def test_boxed_line_with_a_right_tab_fills_the_width(self):
         tabs = '<w:tabs><w:tab w:val="right" w:pos="10425"/></w:tabs><w:ind w:left="120" w:right="120"/></w:pPr></w:p>'
-        self.assertIn('w:pos="10285"', self.tidy("<w:p><w:pPr><w:pBdr/>" + tabs))
-        self.assertIn('w:pos="10425"', self.tidy("<w:p><w:pPr>" + tabs))
+        out = self.tidy("<w:p><w:pPr><w:pBdr/>" + tabs)
+        self.assertIn('<w:ind w:left="0" w:right="0" w:firstLine="120"/>', out)
+        self.assertIn('w:pos="10425"', out)
+        self.assertIn('<w:ind w:left="120" w:right="120"/>', self.tidy("<w:p><w:pPr>" + tabs))
 
     def test_two_columns_are_split_in_the_middle(self):
         lines = "".join(f"<w:p><w:r><w:t>L{i}</w:t></w:r></w:p>" for i in range(5))

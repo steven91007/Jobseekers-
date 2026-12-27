@@ -74,22 +74,28 @@ def tidy(xml):
     if body is None:
         return xml
     text = lambda p: "".join(p.itertext(W + "t")).strip()
-    # 1. right tab of a boxed line (job title … dates): Pages counts it from the indent, so the dates wrapped
+
+    def break_before(p):
+        p.addprevious(etree.fromstring(COLUMN_BREAK))
+        space = p.find(f"{W}pPr/{W}spacing")
+        if space is not None:  # Word drops the space above the first line of a column
+            space.set(W + "before", "0")
+
+    # 1. boxed line with a right tab (job title … dates): Pages fills only between the indents and counts the tab from
+    #    the left one, so the text touched the edge and the dates wrapped. No indents, the text moved in by first line.
     for p in body.iter(W + "p"):
         ppr = p.find(W + "pPr")
         ind = ppr.find(W + "ind") if ppr is not None else None
-        if ind is None or ppr.find(W + "pBdr") is None:
+        if ind is None or ppr.find(W + "pBdr") is None or ppr.find(f"{W}tabs/{W}tab[@{W}val='right']") is None:
             continue
-        for tab in ppr.iterfind(f"{W}tabs/{W}tab[@{W}val='right']"):
-            tab.set(W + "pos", str(int(tab.get(W + "pos")) - int(ind.get(W + "left") or 0) - 20))
+        ind.set(W + "firstLine", ind.get(W + "left") or "0")
+        ind.set(W + "left", "0")
+        ind.set(W + "right", "0")
     # 2. a column break inside a heading: Pages draws the heading's rule once more under the first column
     for p in list(body.iterfind(W + "p")):
         for br in list(p.iterfind(f"{W}r/{W}br[@{W}type='column']")):
             br.getparent().remove(br)
-            p.addprevious(etree.fromstring(COLUMN_BREAK))
-            space = p.find(f"{W}pPr/{W}spacing")
-            if space is not None:  # Word drops the space above the first line of a column
-                space.set(W + "before", "0")
+            break_before(p)
     # 3. two-column section without a column break: Word balances it, Pages may not (one line per entry here)
     section = []
     for el in list(body):
@@ -101,7 +107,7 @@ def tidy(xml):
         lines = [p for p in section if p.tag == W + "p" and text(p)]
         has_break = any(b.get(W + "type") == "column" for p in section for b in p.iter(W + "br"))
         if cols is not None and cols.get(W + "num") == "2" and not has_break and len(lines) > 1:
-            lines[(len(lines) + 1) // 2].addprevious(etree.fromstring(COLUMN_BREAK))
+            break_before(lines[(len(lines) + 1) // 2])
         section = []
         if el.tag == W + "p" and not text(el) and el.find(f"{W}pPr/{W}spacing") is not None:
             el.find(f"{W}pPr/{W}spacing").set(W + "line", "2")  # the empty line that ends a section takes no room
