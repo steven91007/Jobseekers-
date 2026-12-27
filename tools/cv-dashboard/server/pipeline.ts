@@ -33,7 +33,7 @@ export function sheetConfigPath(): string {
 
 export const NOT_LIVE_MESSAGE =
   "Pipeline 未連正式 Google Sheet:用 npm run dev:live(或 start:live)啟動;測試請設 AI_JOB_TRACKER_SHEET_CONFIG";
-export const AUTH_MESSAGE = "Google 授權失效或未設定:在 WSL 執行 google_auth.py --auth";
+export const AUTH_MESSAGE = "Google 授權失效或未設定:執行 google_auth.py --auth";
 
 const live = () => process.env.PIPELINE_SHEET_LIVE === "1";
 

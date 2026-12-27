@@ -12,7 +12,8 @@ npm install          # first time only (Node ≥ 22.5; uses the built-in node:sq
 npm run dev          # API on 127.0.0.1:5174 + Vite on 127.0.0.1:5173
 ```
 
-Then open <http://localhost:5173> in Windows Chrome. WSL forwards localhost.
+Then open <http://localhost:5173> in Windows Chrome. WSL forwards localhost. On the Mac it runs as an always-on service at
+<http://localhost:5174> instead: see `tools/pipeline/README.md` section 10.
 
 | Command | What it does |
 |---|---|
@@ -175,7 +176,8 @@ Browser: `scripts/apply-browser.sh` starts a visible Playwright Chromium. It ope
 Windows desktop, uses the persistent profile `data/apply/profile`, and exposes CDP on 127.0.0.1:9223.
 It keeps running between fill and submit. Claude in Chrome is not usable from WSL here, because the
 extension is not connected and the native host is on the Linux side only.
-One-time setup without sudo is `npx playwright install chromium`. Then run `apt-get download libnspr4
+On macOS it is a normal window, and `npx playwright install chromium` is the whole setup.
+One-time setup on WSL without sudo is `npx playwright install chromium`. Then run `apt-get download libnspr4
 libnss3 libasound2t64` and unpack each with `dpkg-deb -x` into `~/.job-apply-browser-libs/root`.
 The plugin keeps the applicant profile in `~/.job-apply/profile.json` (0600).
 Env overrides: `APPLY_CDP_PORT`, `APPLY_BROWSER_DIR`, `APPLY_BROWSER_CMD`, `APPLY_PLAYWRIGHT_MCP`,
@@ -244,8 +246,8 @@ start the dashboard with `npm run dev:live` (or `npm run build && npm run start:
 
 Config: `AI_JOB_TRACKER_SHEET_CONFIG`, default `~/.config/ai-job-tracker/sheet.json`. Credentials stay
 with the Python backend; only `sheet_url` from that file reaches the page. When the Google login is missing
-or expired, the routes answer 503 「Google 授權失效或未設定:在 WSL 執行 google_auth.py --auth」 (run
-`google_auth.py --auth` once in WSL). Other backend errors are 502 with the Sheet error text. The
+or expired, the routes answer 503 「Google 授權失效或未設定:執行 google_auth.py --auth」 (run
+`google_auth.py --auth` once on this machine). Other backend errors are 502 with the Sheet error text. The
 interpreter is `CV_PYTHON` (default `python3`). `npm test` uses `tools/pipeline/fake_sheets/server.py`
 (the Sheets REST API in memory, config `{api_base, access_token, sheet_url}`), never the live Sheet.
 

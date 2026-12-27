@@ -2,13 +2,14 @@
 // confirm() answered from the viewer, and the submit detected afterwards. Runs only against a local
 // fixture page in its own Chromium (temp profile, random CDP port), never the real apply browser.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { frameToPage, type LiveEvent, type LiveFrameMeta } from "../shared/live";
+import { findChromium } from "./chromium";
 
 const dataDir = mkdtempSync(path.join(tmpdir(), "cvd-live-"));
 const sheetOut = path.join(dataDir, "sheet_rows.jsonl");
@@ -24,16 +25,7 @@ process.env.LIVE_NET_CAPTURE_MS = "3000";
 
 const BROWSER_SH = path.resolve(__dirname, "../scripts/apply-browser.sh");
 const GUARD_JS = readFileSync(path.resolve(__dirname, "../scripts/apply-guard.js"), "utf-8");
-const chromium = (() => {
-  try {
-    const dir = path.join(homedir(), ".cache", "ms-playwright");
-    const c = readdirSync(dir).filter((d) => d.startsWith("chromium-")).sort().pop();
-    const bin = c && path.join(dir, c, "chrome-linux64", "chrome");
-    return bin && existsSync(bin) ? bin : null;
-  } catch {
-    return null;
-  }
-})();
+const chromium = findChromium();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(fn: () => T | undefined | null | false, ms = 8000, step = 50): Promise<T> {
