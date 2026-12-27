@@ -1,9 +1,10 @@
-"""PhD positions in Germany and the Netherlands, read from each university's own vacancy page.
+"""PhD positions in Germany and the Netherlands, read from the vacancy pages of universities, AI centres and research
+institutes, two research-community boards, and public posts on Bluesky and Mastodon.
 
     python -m phd                 # posts of the last 7 days + everything still open → reports/phd_YYYY-MM-DD.xlsx / .md
     python -m phd --days 14 --only tum,delft
 
-No job board, no model, no login. One request at a time per host; robots.txt is honoured; sites that answer with a
+No commercial job board, no model, no login. One request at a time per host; robots.txt is honoured; sites that answer with a
 bot check are listed as "請手動看" and are not worked around. data/phd/seen.json remembers when a post was first seen,
 so pages without a publication date still show what is new from the second run on.
 """
@@ -16,7 +17,6 @@ import re
 import sys
 import threading
 import time
-import urllib.robotparser
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha1
 from pathlib import Path
@@ -25,7 +25,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlun
 import requests
 from bs4 import BeautifulSoup
 
-from . import rules
+from . import rules, social
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "phd"
@@ -34,11 +34,37 @@ GAP, TIMEOUT, WORKERS, MAX_PAGES, MAX_DETAILS = 0.3, 20, 32, 10, 150
 MANUAL = {"blocked": "網站拒絕自動讀取,請手動看", "script": "職缺由 JavaScript 載入,沒有可讀的資料,請手動看"}
 COUNTRY = {"NL": "荷蘭", "DE": "德國"}
 VAGUE = re.compile(r"^\W*(?:mehr|weiter\w*|details?|more|read more|zum? .*|zur .*|hier|here|pdf|download|view|link|apply.*|bewerben|jetzt.*|english|deutsch|en|de|.{0,3})\W*(?:\(pdf.*)?$", re.I)
-PAGE = re.compile(r"[?&](?:page|startrow|seite|p|offset|b_start(?::int)?|[^=&]*(?:currentPage|%5Bpage%5D|\[page\]))=\d+|/stellenausschreibungen/\d\?", re.I)
+PAGE = re.compile(r"[?&](?:page|startrow|seite|p|o|offset|b_start(?::int)?|[^=&]*(?:currentPage|%5Bpage%5D|\[page\]))=\d+|/stellenausschreibungen/\d\?|/(?:seite|page)/\d+/?(?:$|[?#])", re.I)
 
 
 class Refused(Exception):
     pass
+
+
+class Robots:
+    """robots.txt with * and $ (the standard library ignores them); the longest matching rule decides."""
+
+    def __init__(self, text=""):
+        groups, agents, fresh = {}, [], True
+        for line in text.splitlines():
+            k, _, v = (x.strip() for x in line.split("#")[0].partition(":"))
+            k = k.lower()
+            if k == "user-agent":
+                agents = agents + [v.lower()] if fresh else [v.lower()]
+                fresh = True
+                groups.setdefault(v.lower(), [])
+            elif k in ("allow", "disallow", "crawl-delay"):
+                fresh = False
+                for a in agents:
+                    groups[a].append((k, v))
+        mine = groups.get("phd-search", groups.get("*", []))
+        self.rules = [(len(v), k == "allow", re.compile(re.escape(v).replace(r"\*", ".*").replace(r"\$", "$") if v.endswith("$") else re.escape(v).replace(r"\*", ".*"))) for k, v in mine if v and k != "crawl-delay"]
+        self.delay = next((float(v) for k, v in mine if k == "crawl-delay" and re.fullmatch(r"\d+(?:\.\d+)?", v)), 0)
+
+    def ok(self, url):
+        p = urlsplit(url)
+        path = (p.path or "/") + ("?" + p.query if p.query else "")
+        return max(((n, allow) for n, allow, r in self.rules if r.match(path)), default=(0, True))[1]
 
 
 class Web:
@@ -56,24 +82,22 @@ class Web:
         p = urlsplit(url)
         base = f"{p.scheme}://{p.netloc}"
         if base not in self.robots:
-            rp = urllib.robotparser.RobotFileParser()
             try:
                 r = self.s.get(base + "/robots.txt", timeout=10)
-                rp.parse(r.text.splitlines() if r.ok and "<html" not in r.text[:300].lower() else [])
+                self.robots[base] = Robots(r.text if r.ok and "<html" not in r.text[:300].lower() else "")
             except requests.RequestException:
-                rp.parse([])
-            self.robots[base] = rp
-        return self.robots[base].can_fetch(UA, url)
+                self.robots[base] = Robots()
+        return self.robots[base].ok(url)
 
     def pause(self, url):
         rp = self.robots.get("{0.scheme}://{0.netloc}".format(urlsplit(url)))
-        return max(GAP, min(float((rp and rp.crawl_delay(UA)) or 0), 10))
+        return max(GAP, min(rp.delay if rp else 0, 10))
 
-    def get(self, url, **post):
+    def get(self, url, headers=None, **post):
         with self.lane(urlsplit(url).netloc):
             if not post and not self.allowed(url):
                 raise Refused("robots.txt 不允許")
-            r = self.s.post(url, timeout=TIMEOUT, **post) if post else self.s.get(url, timeout=TIMEOUT)
+            r = self.s.post(url, timeout=TIMEOUT, **post) if post else self.s.get(url, timeout=TIMEOUT, headers=headers)
             time.sleep(self.pause(url))
         if r.status_code in (401, 403, 429):
             raise Refused(f"HTTP {r.status_code}")
@@ -102,6 +126,8 @@ def row(title, url, ctx="", body="", posted=None, deadline=None):
 def read_links(page, base):
     """(rows, further list pages). The context of a link is the largest box around it that holds no other post."""
     soup = BeautifulSoup(page, "html.parser")
+    pages = [urljoin(base, a["href"]) for n in soup(["nav", "footer"]) for a in n.find_all("a", href=PAGE)]  # "next page" often sits in a nav
+    pages = [p for p in pages if urlsplit(p)[:3] == urlsplit(base)[:3]]
     for t in soup(["nav", "footer", "script", "style"]):
         t.decompose()
     for t in soup("header"):
@@ -110,7 +136,10 @@ def read_links(page, base):
     for t in soup.find_all(attrs={"data-url": re.compile("^https?://")}):  # rows that open by script (TU Hamburg)
         if not t.find("a", href=True):
             t.append(soup.new_tag("a", href=t["data-url"]))
-    rows, more = {}, []
+    for t in soup.find_all(onclick=re.compile(r"window\.open\('https?://")):  # UFZ
+        if not t.find("a", href=True):
+            t.append(soup.new_tag("a", href=re.search(r"window\.open\('([^']+)", t["onclick"]).group(1)))
+    rows, more = {}, pages
     for a in soup.find_all("a", href=True):
         url = urljoin(base, a["href"].strip()).split("#")[0]
         if not url.startswith("http") or key(url) == key(base) and not PAGE.search(url):
@@ -134,7 +163,7 @@ def read_links(page, base):
         if rules.title_kind(head) or rules.POSTDOC.search(head):  # the whole card is the link: its heading is the title
             title = head
         elif VAGUE.match(text) or not rules.title_kind(text):
-            head = box.find(["h2", "h3", "h4", "h5", "strong"]) if box is not a else None
+            head = box.find(["h2", "h3", "h4", "h5", "strong", "b"]) if box is not a else None
             if head and len(clean(head.get_text(" "))) > 12:
                 title = clean(head.get_text(" "))
             elif VAGUE.match(text) or len(ctx) < 400 and rules.title_kind(ctx):
@@ -224,7 +253,7 @@ def from_sitemap(web, u):
         if v := re.search(r"/job/view/\d+/([^?]+)", url):
             out.append(row(unquote(v.group(1)).replace("-", " "), url))
         elif m:
-            out.append(row(re.sub(r"\bmwd\b", "m/w/d", unquote(m.group(1)).replace("-", " ")), url))
+            out.append(row(re.sub(r"\bmwd\b", "m/w/d", re.sub(r"-\d{5}$", "", unquote(m.group(1))).replace("-", " ")), url))
         elif "ac=jobad" in url:
             r = web.get(url)
             t = BeautifulSoup(r.text, "html.parser")
@@ -254,6 +283,40 @@ def from_wur(web, u):
     return out
 
 
+def from_mpg(web, u):
+    """The job board of all Max Planck institutes; its "show more" button returns the next rows."""
+    out, n = [], 0
+    while n < 400:
+        found = BeautifulSoup(web.get(f"{u['urls'][0]}?limit=20&offset={n}", headers={"X-Requested-With": "XMLHttpRequest"}).text, "html.parser").select("li.teaser")
+        for li in found:
+            a, d = li.find("a", href=True), rules.dates(li.get_text(" "))
+            out.append(row(a.get_text(" "), urljoin(u["urls"][0], a["href"]), ctx=clean(li.get_text(" ")), posted=d[0][2].isoformat() if d else None))
+        if not found:
+            break
+        n += len(found)
+    return out
+
+
+def from_dfki(web, u):
+    r = web.get(u["urls"][0])
+    r.encoding = "cp1252"
+    out = []
+    for j in r.json()["jobs"]:
+        p = j["publication"]["internet"]
+        out.append(row(j["title"], j["weblink"], posted=(p.get("publish_date") or "")[:10] or None, deadline=(p.get("closing_date") or "")[:10] or None))
+    return out
+
+
+def from_board(web, u):
+    """Boards of a research community cover the world: keep what is in Germany or the Netherlands."""
+    out = []
+    for x in from_html(web, u):
+        c = rules.place(x["ctx"]) or rules.place(x["title"])
+        if c and rules.title_kind(x["title"]):
+            out.append({**x, "country": c})
+    return out
+
+
 PDF_TITLE = re.compile(r"((?:Wissenschaftliche\S*|Akademische\S*)\s+(?:Mitarbeit|Beschäftigt)\S*[^.!?]{0,140}|(?:Research (?:Assistant|Associate)|Ph\.?D|Doctoral)[^.!?]{0,140})", re.I)
 
 
@@ -273,7 +336,7 @@ def from_pdf(web, u):
     return rows
 
 
-READERS = {"html": from_html, "bite": from_bite, "hp": from_hp, "goe": from_goe, "sitemap": from_sitemap, "rss": from_rss, "kit": from_kit, "wur": from_wur, "pdf": from_pdf}
+READERS = {"html": from_html, "bite": from_bite, "hp": from_hp, "goe": from_goe, "sitemap": from_sitemap, "rss": from_rss, "kit": from_kit, "wur": from_wur, "pdf": from_pdf, "mpg": from_mpg, "dfki": from_dfki, "board": from_board}
 
 
 def page_text(r):
@@ -366,7 +429,7 @@ def university(web, u, today):
         return {**st, "status": f"讀取失敗:{type(e).__name__} {str(e)[:90]}"}
     rows = list({key(x["url"]): x for x in reversed(rows)}.values())[::-1]
     st["listed"] = len(rows)
-    cand = [x for x in rows if rules.title_kind(x["title"]) and not rules.MENU_URL.search(urlsplit(x["url"]).path)]
+    cand = [x for x in rows if rules.title_kind(x["title"]) and (u["reader"] == "board" or not rules.MENU_URL.search(urlsplit(x["url"]).path))]
     st["candidates"] = len(cand)
     if len(cand) > MAX_DETAILS:
         cand.sort(key=lambda x: rules.title_kind(x["title"]) != "phd")
@@ -376,14 +439,17 @@ def university(web, u, today):
     for x in cand:
         try:
             detail(web, x)
-        except Exception:
+        except Exception as e:
+            if isinstance(e, requests.HTTPError) and e.response.status_code in (404, 410):
+                st["dropped"]["廣告已下架"] = st["dropped"].get("廣告已下架", 0) + 1
+                continue
             st["errors"] += 1
         p = judge(x, today)
         if isinstance(p, str):
             st["dropped"][p] = st["dropped"].get(p, 0) + 1
         elif (k := (re.sub(r"\W+", "", p["title"].lower()), p["deadline"])) not in seen or not p["title"]:
             seen.add(k)
-            st["posts"].append({**p, "university": u["name"], "country": COUNTRY[u["country"]]})
+            st["posts"].append({**p, "university": u["name"], "country": COUNTRY[x.get("country") or u["country"]], "group": u["group"]})
     if not rows:
         st["status"] = "頁面沒有職缺連結(可能由 JavaScript 載入),請手動看"
     elif not cand:
@@ -393,11 +459,31 @@ def university(web, u, today):
 
 def load():
     out = []
-    for line in (Path(__file__).parent / "universities.txt").read_text(encoding="utf-8").splitlines():
-        if line.strip() and not line.startswith("#"):
-            i, c, n, r, urls = (x.strip() for x in line.split(" | "))
-            out.append({"id": i, "country": c, "name": n, "reader": r, "urls": urls.split()})
+    for name, group in (("universities.txt", "大學"), ("sources.txt", "")):
+        for line in (Path(__file__).parent / name).read_text(encoding="utf-8").splitlines():
+            if m := re.match(r"\[(.+)\]$", line):
+                group = m.group(1)
+            elif line.strip() and not line.startswith("#"):
+                i, c, n, r, urls = (x.strip() for x in line.split(" | "))
+                out.append({"id": i, "country": c, "name": n, "reader": r, "urls": urls.split(), "group": group})
     return out
+
+
+def merge(res):
+    """One ad found at several places is kept once, at the first of them (universities come first)."""
+    seen = {}
+    for r in res:
+        keep = []
+        for p in r["posts"]:
+            name = re.sub(r"\W+", "", p["title"].lower())
+            ids = {key(p["url"])} | ({name} if len(name) > 30 and p["kind"] == "明確博士職缺" else set())
+            if r["u"]["group"] != "大學" and any(seen.get(i, r["u"]["id"]) != r["u"]["id"] for i in ids):  # two universities may use the same words
+                r["dropped"]["其他來源已有"] = r["dropped"].get("其他來源已有", 0) + 1
+                continue
+            for i in ids:
+                seen[i] = r["u"]["id"]
+            keep.append(p)
+        r["posts"] = keep
 
 
 def remember(posts, today, path=None):
@@ -420,21 +506,29 @@ def recent(p, today, days):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m phd", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--days", type=int, default=7)
-    ap.add_argument("--only", help="comma separated university ids")
+    ap.add_argument("--only", help="comma separated ids from universities.txt / sources.txt")
+    ap.add_argument("--no-social", action="store_true", help="skip the Bluesky / Mastodon posts")
     ap.add_argument("--out", type=Path, default=ROOT / "reports")
     a = ap.parse_args(argv)
     today, t0, web = dt.date.today(), time.time(), Web()
     unis = [u for u in load() if not a.only or u["id"] in a.only.split(",")]
     with ThreadPoolExecutor(WORKERS) as pool:
+        talk = None if a.only or a.no_social else pool.submit(social.leads, web, today, clean, key)
         res = list(pool.map(lambda u: university(web, u, today), unis))
+    leads, talk_status = talk.result() if talk else ([], {})
+    merge(res)
     posts = [p for r in res for p in r["posts"]]
     remember(posts, today)
     for p in posts:
         p["recent"] = recent(p, today, a.days)
     posts.sort(key=lambda p: ("高中低".index(p["fit"]), not p["recent"], p["deadline"] or "9999"))
     from .report import write
-    files = write(res, posts, today, a.days, a.out)
+    known = {key(p["url"]) for p in posts}
+    leads = [p for p in leads if not {key(x) for x in p["links"]} & known]
+    files = write(res, posts, today, a.days, a.out, leads, talk_status)
     for r in res:
         print(f"{r['u']['id']:9}{len(r['posts']):4} 筆 / 候選 {r['candidates']:3} / 連結 {r['listed']:4}  {r['status']}  {r['dropped'] or ''}{' 讀取錯誤 ' + str(r['errors']) if r['errors'] else ''}")
-    print(f"{len(unis)} 校,{len(posts)} 筆開放中,{sum(p['recent'] for p in posts)} 筆近 {a.days} 天;{time.time() - t0:.0f} 秒\n" + "\n".join(map(str, files)))
+    if talk:
+        print(f"社群貼文線索 {len(leads)} 則  {talk_status}")
+    print(f"{len(unis)} 個來源,{len(posts)} 筆開放中,{sum(p['recent'] for p in posts)} 筆近 {a.days} 天;{time.time() - t0:.0f} 秒\n" + "\n".join(map(str, files)))
     return 0

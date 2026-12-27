@@ -306,7 +306,7 @@ run-job-search                      span       input：搜尋需求 · output：
 
 ## 大學官網博士職缺(德國、荷蘭)
 
-`python -m phd` 直接讀 94 所德國、荷蘭大學的職缺頁(不經求職網站、不用 LLM、不需登入),輸出 `reports/phd_YYYY-MM-DD.xlsx` 與 `.md`:近 7 天刊登、AI/資工相關、全部開放中、各校狀態。
+`python -m phd` 直接讀德國、荷蘭 94 所大學、9 個 AI 研究中心、11 個校外研究機構的職缺頁,加上 ELLIS、MICCAI 職缺頁與 Bluesky、Mastodon 公開貼文(不經商業求職網站、不用 LLM、不需登入),輸出 `reports/phd_YYYY-MM-DD.xlsx` 與 `.md`:近 7 天刊登、AI/資工相關、全部開放中、社群貼文線索、自己點開搜尋、來源狀態。
 
 ```bash
 python -m phd                       # 全部大學,約 1–3 分鐘
@@ -314,7 +314,9 @@ python -m phd --days 14             # 放寬「近期」天數
 python -m phd --only tum,delft,tue  # 只跑幾所
 ```
 
-- 大學清單在 `phd/universities.txt`,一校一行,新增或修網址改這裡。
+- 清單在 `phd/universities.txt` 與 `phd/sources.txt`,一個來源一行,新增或修網址改這裡。`--no-social` 可略過貼文。
+- LinkedIn、X 要登入才看得到貼文,所以不讀取,報表附上現成的搜尋連結。貼文只是線索,未經核對。
+- Fraunhofer 會更新舊廣告的日期,它的「近 7 天」可能其實更早。
 - 德國多數博士職以「Wissenschaftliche Mitarbeiter」刊登;程式會打開內文,有提到可攻讀博士才收。
 - 遵守 robots.txt,同一網站一次只送一個請求;拒絕自動讀取或靠 JavaScript 載入的學校列為「請手動看」。
 - 沒標刊登日的頁面靠 `data/phd/seen.json` 記錄,第二次執行起就能看出新職缺。

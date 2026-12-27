@@ -1,0 +1,26 @@
+# Same columns as universities.txt; [group] names the block. board = a research community's job page: only ads located in Germany or the Netherlands are kept.
+[AI 研究中心]
+scads | DE | ScaDS.AI Dresden/Leipzig | html | https://scads.ai/about-us/job-offers/leipzig/ https://scads.ai/about-us/job-offers/dresden/
+mcml | DE | MCML München | html | https://mcml.ai/opportunities/for-job-candidates/
+lamarr | DE | Lamarr Institute | html | https://lamarr-institute.org/lamarr/career/
+bifold | DE | BIFOLD Berlin | html | https://www.bifold.berlin/about-us/opportunities
+tueai | DE | Tübingen AI Center | html | https://tuebingen.ai/careers
+elltue | DE | ELLIS Institute Tübingen | html | https://institute-tue.ellis.eu/en/jobs
+dfki | DE | DFKI | dfki | https://jobs.dfki.de/utf8/ic_job_feeds.feed_engine?p_web_site_id=6635&p_published_to=WWW&p_language=DEFAULT&p_direct=Y&p_format=MOBILE&p_include_exclude_from_list=N
+l3s | DE | L3S Hannover | html | https://www.l3s.de/career/
+helmai | DE | Helmholtz AI | html | https://www.helmholtz.ai/latest/careers/
+[校外研究機構]
+cispa | DE | CISPA Saarbrücken | html | https://career.cispa.de/jobs
+mpg | DE | Max-Planck-Gesellschaft | mpg | https://www.mpg.de/jobboard/115824/more_items
+mpiis | DE | MPI für Intelligente Systeme | blocked | https://is.mpg.de/jobs
+fraun | DE | Fraunhofer | sitemap | https://jobs.fraunhofer.de/sitemap.xml
+dlr | DE | DLR | sitemap | https://jobs.dlr.de/sitemap.xml
+ufz | DE | UFZ Leipzig/Halle | html | https://www.ufz.de/index.php?en=34276
+dkfz | DE | DKFZ Heidelberg | html | https://jobs.dkfz.de/en/jobs/iframe
+hzdr | DE | HZDR Dresden | html | https://www.hzdr.de/db/!JobList?pNid=490
+hmgu | DE | Helmholtz Munich | html | https://www.helmholtz-munich.de/en/career/jobs
+fzj | DE | Forschungszentrum Jülich | script | https://www.fz-juelich.de/en/careers/jobs
+cwi | NL | CWI Amsterdam | html | https://www.cwi.nl/en/jobs/vacancies/
+[學術社群]
+ellis | DE | ELLIS | board | https://ellis.eu/research/jobs https://ellis.eu/research/jobs?page=2 https://ellis.eu/research/jobs?page=3 https://ellis.eu/research/jobs?page=4
+miccai | DE | MICCAI | board | https://miccai.org/job-board/

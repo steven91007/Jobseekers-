@@ -5,9 +5,10 @@ import sys
 from pathlib import Path
 
 import pytest
+import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from phd import rules, search  # noqa: E402
+from phd import report, rules, search, social  # noqa: E402
 
 TODAY = dt.date(2026, 12, 27)
 
@@ -74,3 +75,58 @@ def test_card_title_is_its_heading_and_first_date_wins():
     assert [r["title"] for r in rows] == ["PhD in Logic and Language", "Associate Professor of Law"]
     x = search.row("PhD in Law", "https://uni.example/1", ctx="Publishing date 25-11-2026", posted="2026-12-26")
     assert search.judge(x, TODAY)["posted"] == "2026-11-25"
+
+
+def test_robots_wildcards():
+    r = search.Robots("User-agent: *\nDisallow: /*?\nDisallow: /a/\nAllow: /a/b\nDisallow: /*.pdf$\nCrawl-delay: 30\n\nUser-agent: ClaudeBot\nDisallow: /")
+    assert r.delay == 30
+    assert r.ok("https://x.de/jobs") and r.ok("https://x.de/a/b/c")
+    assert not r.ok("https://x.de/jobs?q=1") and not r.ok("https://x.de/a/x") and not r.ok("https://x.de/f.pdf")
+    assert not search.Robots("User-agent: a\nUser-agent: *\nDisallow: /").ok("https://x.de/")
+    assert search.Robots("").ok("https://x.de/?q=1")
+
+
+def test_next_page_inside_nav():
+    _, more = search.read_links('<nav><a href="?page=2">2</a><a href="/other?page=3">x</a></nav>', "https://x.de/jobs")
+    assert more == ["https://x.de/jobs?page=2"]
+    _, more = search.read_links('<li><a href="?o=10#list">2</a></li><li><a href="/jobs/seite/2/#c1">2</a></li><li><a href="/jobs/page/2">2</a></li>', "https://x.de/jobs")
+    assert more == ["https://x.de/jobs?o=10", "https://x.de/jobs/seite/2/", "https://x.de/jobs/page/2"]
+
+
+def test_removed_ad_is_not_open():
+    class Gone:
+        def get(self, url, **k):
+            if url.endswith("/list"):
+                return type("R", (), {"text": '<li><a href="/job/1">PhD position in machine learning</a></li>', "url": url})()
+            raise requests.HTTPError(response=type("R", (), {"status_code": 410})())
+    u = {"id": "x", "country": "DE", "name": "X", "reader": "html", "urls": ["https://gone.invalid/list"], "group": "g"}
+    st = search.university(Gone(), u, dt.date(2026, 12, 27))
+    assert st["posts"] == [] and st["dropped"] == {"廣告已下架": 1}
+
+
+@pytest.mark.parametrize("text,country", [("Apply by 31/12/26 • Leipzig", "DE"), ("Delft, with a partner in Berlin", "NL"), ("Aarhus", None), ("Milan", None)])
+def test_place(text, country):
+    assert rules.place(text) == country
+
+
+def test_same_ad_from_two_sources_is_kept_once():
+    p = {"title": "PhD position in structure-aware machine learning for medical images", "url": "https://a.de/1", "kind": "明確博士職缺"}
+    source = lambda i, group, post: {"u": {"id": i, "group": group}, "posts": [post], "dropped": {}}
+    res = [source("a", "大學", p), source("c", "大學", {**p, "url": "https://c.de/3"}), source("b", "學術社群", {**p, "url": "https://b.de/2"})]
+    search.merge(res)
+    assert [len(r["posts"]) for r in res] == [1, 1, 0]
+
+
+def test_social_post():
+    day = dt.date(2026, 12, 27)
+    post = lambda text, date="2026-12-20": {"text": text, "date": date, "links": [], "url": "u"}
+    p = social.keep(post("We are hiring a PhD student in Berlin on LLMs and machine learning"), day, 30)
+    assert p["country"] == "DE" and p["fit"] != "低"
+    assert not social.keep(post("PhD position in Berlin", "2026-10-01"), day, 30)
+    assert not social.keep(post("PhD position in Ohio, USA"), day, 30)
+    assert not social.keep(post("PhD position in Berlin, deadline 1 December 2026"), day, 30)
+    assert not social.keep(post("Postdoc in Berlin, PhD required, apply now"), day, 30)
+
+
+def test_a_strangers_text_is_never_a_formula():
+    assert report.safe("=HYPERLINK(1)").startswith("'")
