@@ -263,19 +263,19 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(st, {"FailCo": "失敗", "OkCo": "已產 CV", "LaterCo": "已產 CV"})
         self.assertEqual(len(self.fake.table("投遞表單")), 2)
 
-    def test_score_above_seven_gets_a_cv_without_a_decision(self):
+    def test_score_from_seven_gets_a_cv_without_a_decision(self):
         jobs = {"jobs": [{"company": c, "title": "AI Engineer", "url": f"https://jobs.example.com/{c}", "jd": JD}
-                         for c in ("Eight", "Seven", "No")]}
+                         for c in ("Seven", "Six", "No")]}
         self.jobs.write_text(json.dumps(jobs))
         self.run_("--only", "search")
-        self.fake.call("pipeline_update", rows=[{"url": "https://jobs.example.com/Eight", "score": 8},
-                                                {"url": "https://jobs.example.com/Seven", "score": 7},
+        self.fake.call("pipeline_update", rows=[{"url": "https://jobs.example.com/Seven", "score": 7},
+                                                {"url": "https://jobs.example.com/Six", "score": 6},
                                                 {"url": "https://jobs.example.com/No", "score": 9, "decision": "否"}])
-        p = self.run_("--only", "cv", "--only", "summary", env={"PIPELINE_AUTO_CV_SCORE": "8"})
+        p = self.run_("--only", "cv", "--only", "summary", env={"PIPELINE_AUTO_CV_SCORE": "7"})
         st = {r["公司"]: (r["決定"], r["處理狀態"]) for r in self.fake.table("每日職缺")}
-        self.assertEqual(st, {"Eight": ("未確認", "已產 CV"), "Seven": ("未確認", "待決定"), "No": ("否", "待決定")})
-        self.assertEqual([r["公司"] for r in self.fake.table("投遞表單")], ["Eight"])
-        self.assertIn("評分 8,自動產生", p.stdout)
+        self.assertEqual(st, {"Seven": ("未確認", "已產 CV"), "Six": ("未確認", "待決定"), "No": ("否", "待決定")})
+        self.assertEqual([r["公司"] for r in self.fake.table("投遞表單")], ["Seven"])
+        self.assertIn("評分 7,自動產生", p.stdout)
 
     def test_unusable_sheet_stops_and_reports_in_summary(self):
         cfg = Path(self.tmp.name) / "broken.json"
@@ -304,11 +304,11 @@ class AutoCv(unittest.TestCase):
     def row(name, score, date="2026-12-28", state="待決定"):
         return {"url": f"https://x.example/{name}", "score": score, "date": date, "state": state}
 
-    def test_only_recent_open_rows_above_seven_after_the_chosen_ones(self):
+    def test_only_recent_open_rows_from_seven_after_the_chosen_ones(self):
         r = self.row
-        rows = [r("eight", 8), r("nine", 9), r("seven", 7), r("none", ""), r("skipped", 9, state="略過"),
+        rows = [r("eight", 8), r("nine", 9), r("seven", 7), r("six", 6), r("none", ""), r("skipped", 9, state="略過"),
                 r("done", 9, state="已產 CV"), r("old", 9, "2026-12-21"), r("edge", 8, "2026-12-22")]
-        self.assertEqual(self.queue(rows, [r("chosen", 4)]), ["chosen", "nine", "eight", "edge"])
+        self.assertEqual(self.queue(rows, [r("chosen", 4)]), ["chosen", "nine", "eight", "edge", "seven"])
         self.assertEqual(self.queue(rows, env={"PIPELINE_AUTO_CV_SCORE": "0"}), [])
 
 

@@ -17,7 +17,7 @@ Steps
   b) interest interest_list (empty 處理狀態) → JD text (plain fetch; fallback: headless claude WebFetch/WebSearch)
               → German gate (needs German → 處理狀態=略過, no CV) → score → interest_update (company/title/…/處理狀態=待產 CV).
   c) cv       queue = 興趣職缺 待產 CV first, then 每日職缺 決定=是 & 處理狀態=待決定 by score, then undecided 每日職缺
-              rows with score ≥ PIPELINE_AUTO_CV_SCORE (8) of the last PIPELINE_AUTO_CV_DAYS (7) days; at most
+              rows with score ≥ PIPELINE_AUTO_CV_SCORE (7) of the last PIPELINE_AUTO_CV_DAYS (7) days; at most
               PIPELINE_MAX_CV (5) per day. Per job: headless /tailor-cv (apply) + /cover-letter → Notion 投遞紀錄 row
               with both PDFs → submissions_append (投遞表單) → 處理狀態=已產 CV + links. A failure is logged and the
               job retried next day; after PIPELINE_MAX_ATTEMPTS (2) failures 處理狀態=失敗.
@@ -27,7 +27,7 @@ Idempotent: data/pipeline/runs/<date>.json records each step and each job's sub-
 a rerun resumes where it stopped and never duplicates; the Sheet dedupes by URL as well. Never submits an
 application. Logs: data/pipeline/logs/.
 
-Env: PIPELINE_CAREERS=0 (careers pages off) · PIPELINE_INDEED=0 (Indeed connector off; `daily` = every day instead of weekly) · PIPELINE_MAX_CV=5 · PIPELINE_AUTO_CV_SCORE=8 (0 = off) · PIPELINE_AUTO_CV_DAYS=7 · PIPELINE_MAX_ATTEMPTS=2 · PIPELINE_HOURS=48 · PIPELINE_CV_TIMEOUT=5400 (s) ·
+Env: PIPELINE_CAREERS=0 (careers pages off) · PIPELINE_INDEED=0 (Indeed connector off; `daily` = every day instead of weekly) · PIPELINE_MAX_CV=5 · PIPELINE_AUTO_CV_SCORE=7 (0 = off) · PIPELINE_AUTO_CV_DAYS=7 · PIPELINE_MAX_ATTEMPTS=2 · PIPELINE_HOURS=48 · PIPELINE_CV_TIMEOUT=5400 (s) ·
 PIPELINE_DATA=<repo>/data/pipeline · PIPELINE_BROWSER_JD=0 (no Chrome fallback) · PIPELINE_MODEL=opus · CLAUDE_BIN=claude · CODEX_BIN=codex · AI_JOB_TRACKER_SHEET_CONFIG.
 """
 import argparse
@@ -683,9 +683,9 @@ def step_interest(ctx):
 
 
 def auto_rows(rows, day):
-    """Undecided 每日職缺 rows good enough for a CV without the candidate's 決定 (their rule 2026-12-28: above 7).
+    """Undecided 每日職缺 rows good enough for a CV without the candidate's 決定 (their rule 2026-12-28: 7 or more).
     Only recent rows: older ones were already on the Sheet when the rule came, and are often closed."""
-    least = env_int("PIPELINE_AUTO_CV_SCORE", 8)
+    least = env_int("PIPELINE_AUTO_CV_SCORE", 7)
     if least <= 0:
         return []
     since = (dt.date.fromisoformat(day) - dt.timedelta(days=env_int("PIPELINE_AUTO_CV_DAYS", 7))).isoformat()

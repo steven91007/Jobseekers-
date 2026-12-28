@@ -7,7 +7,7 @@
 3. **評分**:Codex 依你的真實經驗評 1–10 分,並分類成 AI agent / ML learning / automation。
 4. **寫入**:新職缺寫進 Sheet「每日職缺」,同時鏡像到 Notion「每日職缺」。
 5. **興趣職缺**:你貼在 Sheet「興趣職缺」的連結會補上 JD、評分與公司,並鏡像到 Notion「興趣職缺」。
-6. **CV 與 Cover letter**:「決定=是」的職缺、興趣職缺,以及最近 7 天評分 8 分以上、你還沒決定的每日職缺,會產生 CV 與 Cover letter,各自經過 Codex review。
+6. **CV 與 Cover letter**:「決定=是」的職缺、興趣職缺,以及最近 7 天評分 7 分以上、你還沒決定的每日職缺,會產生 CV 與 Cover letter,各自經過 Codex review。
 7. **Drive 連結**:兩份 PDF 上傳到 Google Drive「CV for referrals/<公司>/」,權限是「知道連結的人可檢視」。
 8. **內推**:用公開網路搜尋找 2–4 位內推候選人,並依你的範本產生兩種訊息。
 9. **紀錄**:建立 Notion「投遞紀錄」列(附 PDF、Drive 連結、內推訊息),再寫進 Sheet「投遞表單」。
@@ -177,7 +177,7 @@ python3 -m unittest discover -s tools/pipeline/tests                            
 | 變數 | 預設 | 說明 |
 |---|---|---|
 | `PIPELINE_MAX_CV` | 5 | 每天最多產生幾份 CV |
-| `PIPELINE_AUTO_CV_SCORE` | 8 | 每日職缺幾分以上不等你決定就直接產 CV(「決定=否」的不產);`0` 關閉 |
+| `PIPELINE_AUTO_CV_SCORE` | 7 | 每日職缺幾分以上不等你決定就直接產 CV(「決定=否」的不產);`0` 關閉 |
 | `PIPELINE_AUTO_CV_DAYS` | 7 | 只自動處理最近幾天加入的列 |
 | `PIPELINE_MAX_ATTEMPTS` | 2 | 失敗幾次後標「失敗」 |
 | `PIPELINE_CAREERS` | 開啟 | 設為 `0` 就不讀公司官網 |
