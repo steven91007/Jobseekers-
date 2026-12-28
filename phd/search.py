@@ -307,6 +307,20 @@ def from_dfki(web, u):
     return out
 
 
+def from_fzj(web, u):
+    """The JSON behind the page: the page itself shows only the first 25 jobs. Each job links to its ad on the recruiting site.
+    The English and the German list share the job number: a job in both is kept once, from the first list."""
+    out = {}
+    for url in u["urls"]:
+        p = urlsplit(url)
+        d = web.get(f"{p.scheme}://{p.netloc}/++api++{p.path}?b_size=500", headers={"Accept": "application/json"}).json()
+        for j in d["items"]:
+            if j["@type"] == "Joboffer":
+                ad = j.get("description") or ""
+                out.setdefault(j["@id"].rsplit("/", 1)[-1], row(j["title"], ad if ad.startswith("https://") else j["@id"]))
+    return list(out.values())
+
+
 def from_board(web, u):
     """Boards of a research community cover the world: keep what is in Germany or the Netherlands."""
     out = []
@@ -336,7 +350,7 @@ def from_pdf(web, u):
     return rows
 
 
-READERS = {"html": from_html, "bite": from_bite, "hp": from_hp, "goe": from_goe, "sitemap": from_sitemap, "rss": from_rss, "kit": from_kit, "wur": from_wur, "pdf": from_pdf, "mpg": from_mpg, "dfki": from_dfki, "board": from_board}
+READERS = {"html": from_html, "bite": from_bite, "hp": from_hp, "goe": from_goe, "sitemap": from_sitemap, "rss": from_rss, "kit": from_kit, "wur": from_wur, "pdf": from_pdf, "mpg": from_mpg, "dfki": from_dfki, "fzj": from_fzj, "board": from_board}
 
 
 def page_text(r):
@@ -394,6 +408,9 @@ def judge(x, today):
     """The finished post, or the reason it is dropped."""
     kind = rules.title_kind(x["title"])
     body = x["body"]
+    until_filled = (x["deadline"] or "") > (today + dt.timedelta(days=730)).isoformat()  # "2050-01-01": open until somebody is found
+    if until_filled:
+        x = {**x, "deadline": None}
     if x["deadline"] and x["deadline"] < today.isoformat():
         return "已截止"
     if body and not rules.is_ad(body) and (kind == "staff" or len(body) >= 600 or re.search(r"/bewerben/|apply", x["url"])):
@@ -412,7 +429,7 @@ def judge(x, today):
     deadline = x["deadline"] or (deadline and deadline.isoformat())
     if deadline and deadline < today.isoformat():
         return "已截止"
-    if not deadline and posted and posted < (today - dt.timedelta(days=180)).isoformat():
+    if not deadline and not until_filled and posted and posted < (today - dt.timedelta(days=180)).isoformat():
         return "刊登超過半年且無截止日"
     level, words = rules.fit(x["title"], body or x["ctx"])
     return {"title": x["title"], "url": x["url"], "kind": "明確博士職缺" if kind == "phd" else "研究職,可攻讀博士", "posted": posted, "posted_src": src,

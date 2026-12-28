@@ -10,7 +10,7 @@ import german_gate  # noqa: E402
 PHD = re.compile(r"\bph\.?\s?-?d\b|(?<!post)(?<!post-)(?<!post )doctoral|(?<!post)(?<!post-)doctorate|(?<!post)(?<!post-)doktorand|promovend|promotionss?t(?:elle|udent)|"
                  r"pr(?:ä|ae)doc|\bpre-?doc|zur promotion|early[- ]stage researcher|(?<!\w)promotion\)|promotions(?:option|absicht|möglichkeit)|promotion möglich|"
                  r"(?<!mit )(?<!health )(?<!\w)(?-i:Promotion) (?:im|in|zu[rm]?|über|»|adaptive)\W", re.I)
-POSTDOC = re.compile(r"post-?\s?do[ck]|habilitation|^\W*(?:\S+\s+){0,2}(?:junior|full |assistant |associate )?-?profess(?:ur|or)|\bW ?[123]\b|tenure|group leader", re.I)
+POSTDOC = re.compile(r"post-?\s?do[ck]|habilitation|^\W*(?:\w\S*\s+){0,2}(?:junior|full |assistant |associate )?-?profess(?:ur|or)|\bW ?[123]\b|tenure|group leader", re.I)
 # In Germany most PhD contracts are advertised as plain research-staff jobs: the ad itself has to say so.
 STAFF = re.compile(r"wiss\w*\.?[\s\-*:/()a-z]{0,14}(?:mitarbeit|besch(?:ä|ae)ftigt|personal)|akademische\S*\s+(?:mitarbeit|besch)|"
                    r"research (?:assistant|associate|staff|fellow)|scientific (?:staff|assistant|employee|co-?worker)|academic (?:staff|employee|assistant)|"
@@ -51,6 +51,9 @@ UNTIL = re.compile(r"deadline|bewerbungsfrist|\bfrist|bewerbungsschluss|clos(?:e
 POSTED = re.compile(r"(?:ver(?:ö|oe)ffentlich\w*|publi(?:shed|shing|cation|catie)\w*|posted|placed|online seit|ausschreibung vom|date of publication|"
                     r"erstellt|geplaatst|posting date|eingestellt am|datum)\W", re.I)
 
+# "befristet bis zum 31.12.2027" is the end of the contract, not of the application period
+CONTRACT_END = re.compile(r"\b(?:befrist\w*|fixed[- ]term|limited)\b(?:(?!bewerb|appl|deadline)[^:;]){0,45}\b(?:bis|until)\b[^:;.\d]{0,12}$", re.I)
+
 
 def dates(text):
     """[(position, end, date)] of every full date in the text."""
@@ -73,6 +76,8 @@ def when(text, today):
     posted = deadline = None
     for start, _, d in dates(text):
         before = text[max(0, start - 70):start]
+        if CONTRACT_END.search(before):
+            continue
         until = max((m.start() for m in UNTIL.finditer(before)), default=-1)
         pub = max((m.start() for m in POSTED.finditer(before)), default=-1)
         if until > pub and abs((d - today).days) < 400:

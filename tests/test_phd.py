@@ -16,7 +16,7 @@ TODAY = dt.date(2026, 12, 27)
 @pytest.mark.parametrize("title,kind", [
     ("PhD position in WebAssembly Verification", "phd"), ("Doktorand*in im Bereich Quantenchips", "phd"), ("PhD/Postdoc in NLP", "phd"),
     ("Wissenschaftliche/r Mitarbeiter/in (m/w/d) Professur Messtechnik", "staff"), ("Research Assistant (f/m/d)", "staff"),
-    ("Postdoctoral Researcher in Logic", None), ("Professur (W2) für Informatik", None), ("Studentische Hilfskraft", None),
+    ("Postdoctoral Researcher in Logic", None), ("WOW - Professur für Finanzierung Wissenschaftliche Mitarbeiterin (m/w/d)", "staff"), ("Universität X - Professur für Recht", None), ("Professur (W2) für Informatik", None), ("Studentische Hilfskraft", None),
     ("Wiss. Mitarbeiter*in (Postdoktorand*in)", None), ("Associate Professor Criminal Law Closes on 24-01-2027 PhD Minimum 7.6 hours", None),
     ("Postdoctoral and PhD Positions in Physics", "phd"), ("Assistant, Associate and Full Professors in AI PhD", None), ("EngD in Avatars PhD", None), ("PhD", None), ("PhD (4)", None), ("Sekretär/-in (m/w/d)", None)])
 def test_title(title, kind):
@@ -34,6 +34,8 @@ def test_leads_to_phd(text, ok):
 def test_dates():
     assert rules.when("Published 23 December 2026. Application deadline: January 13, 2027", TODAY) == (dt.date(2026, 12, 23), dt.date(2027, 1, 13))
     assert rules.when("Bewerbungsfrist: 04.01.2027 Beginn 01.03.2027", TODAY) == (None, dt.date(2027, 1, 4))
+    assert rules.when("ab 1. Januar 2027 befristet bis zum 31. Dezember 2027 gesucht. Bewerbung per E-Mail bis zum 09.01.2027", TODAY) == (None, dt.date(2027, 1, 9))
+    assert rules.when("Die Stelle ist befristet. Bewerbungen bis zum 09.01.2027", TODAY) == (None, dt.date(2027, 1, 9))
     assert rules.listing_date("22.12.2026 Doktorand*in", TODAY) == dt.date(2026, 12, 22)
     assert rules.listing_date("Closes on 22-12-2026", TODAY) is None
 
@@ -130,3 +132,24 @@ def test_social_post():
 
 def test_a_strangers_text_is_never_a_formula():
     assert report.safe("=HYPERLINK(1)").startswith("'")
+
+
+def test_juelich_reads_both_lists_from_the_json():
+    class Api:
+        urls = []
+
+        def get(self, url, headers=None):
+            self.urls.append(url)
+            items = [{"@type": "Joboffer", "@id": "https://fz.example/1", "title": "PhD Position - Bayesian Deep Learning", "description": "https://jobs.example/a"},
+                     {"@type": "Joboffer", "@id": "https://fz.example/2", "title": "Doktorand:in - Wasserstoff", "description": None}, {"@type": "Document", "@id": "x", "title": "Info"}]
+            return type("R", (), {"json": lambda self: {"items": items}})()
+    web = Api()
+    rows = search.from_fzj(web, {"urls": ["https://fz.example/en/jobs", "https://fz.example/de/stellen"]})
+    assert web.urls == ["https://fz.example/++api++/en/jobs?b_size=500", "https://fz.example/++api++/de/stellen?b_size=500"]
+    assert [r["url"] for r in rows[:2]] == ["https://jobs.example/a", "https://fz.example/2"] and len(rows) == 2  # same job numbers in both lists
+
+
+def test_open_until_filled_is_not_a_deadline():
+    x = search.row("PhD position in neutron research", "https://uni.example/1", posted="2026-05-19", deadline="2050-01-01")
+    assert search.judge(x, TODAY)["deadline"] is None
+    assert search.judge({**x, "deadline": None}, TODAY) == "刊登超過半年且無截止日"

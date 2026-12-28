@@ -92,5 +92,5 @@ bamb | DE | Universität Bamberg | pdf | https://www.uni-bamberg.de/abt-personal
 pass | DE | Universität Passau | pdf | https://www.uni-passau.de/universitaet/stellenangebote
 eich | DE | KU Eichstätt-Ingolstadt | html | https://www.ku.de/die-ku/stellenangebote
 hsu | DE | HSU Hamburg (Bundeswehr) | pdf | https://www.hsu-hh.de/karriere/wissenschaftliches-personal
-unibw | DE | UniBw München | script | https://www.unibw.de/home/karriere
+unibw | DE | UniBw München | html | https://www.unibw.de/stellenausschreibungen/wissenschaftliche-mitarbeitende
 cons | DE | Constructor University | script | https://constructoruniversity.wd103.myworkdayjobs.com/en-US/Careers

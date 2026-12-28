@@ -19,7 +19,7 @@ ufz | DE | UFZ Leipzig/Halle | html | https://www.ufz.de/index.php?en=34276
 dkfz | DE | DKFZ Heidelberg | html | https://jobs.dkfz.de/en/jobs/iframe
 hzdr | DE | HZDR Dresden | html | https://www.hzdr.de/db/!JobList?pNid=490
 hmgu | DE | Helmholtz Munich | html | https://www.helmholtz-munich.de/en/career/jobs
-fzj | DE | Forschungszentrum Jülich | script | https://www.fz-juelich.de/en/careers/jobs
+fzj | DE | Forschungszentrum Jülich | fzj | https://www.fz-juelich.de/en/careers/jobs https://www.fz-juelich.de/de/karriere/stellenangebote
 cwi | NL | CWI Amsterdam | html | https://www.cwi.nl/en/jobs/vacancies/
 [學術社群]
 ellis | DE | ELLIS | board | https://ellis.eu/research/jobs https://ellis.eu/research/jobs?page=2 https://ellis.eu/research/jobs?page=3 https://ellis.eu/research/jobs?page=4
