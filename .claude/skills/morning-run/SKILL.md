@@ -47,7 +47,7 @@ M=".claude/skills/morning-run/scripts/morning.py"     # WSL python3, stdlib only
 
 | # | What | How | Output |
 |---|---|---|---|
-| 1 | New postings by library fit | `$M jobs` reads today's ledger from the 04:00 daily pipeline (`data/pipeline/runs/<day>.json`) and JD summaries (`logs/<day>_search.json`). It runs `fit` on each | top N, fit %, top 3 missing |
+| 1 | New postings by library fit | `$M jobs` reads today's ledger from the 00:00 daily pipeline (`data/pipeline/runs/<day>.json`) and JD summaries (`logs/<day>_search.json`). It runs `fit` on each | top N, fit %, top 3 missing |
 | 2 | Inbox | `$M inbox --google` (Gmail API, read-only), fallback: connector JSON → `$M inbox -` | kind, matched phrase, proposed 狀態 |
 | 3 | Calendar | `$M calendar --google` (Calendar API, read-only), fallback: `$M calendar -` | today / next 7 days, prep link |
 | 4 | Follow-ups | `$M followups`: tracker rows 履歷送出, no reply > 10 d, plus `outreach` rows `sent` with no reply | `/outreach <Co> follow-up` |
@@ -55,7 +55,7 @@ M=".claude/skills/morning-run/scripts/morning.py"     # WSL python3, stdlib only
 
 ### 1 · New postings
 
-The daily pipeline (`/daily-job-tracker`, Task Scheduler at 04:00 Asia/Taipei) already searched, scored
+The daily pipeline (`/daily-job-tracker`, launchd at 00:00 Asia/Taipei) already searched, scored
 (Codex 1–10) and appended to 每日職缺. The morning run adds the **library fit**
 (`references/fit_scoring.md`):
 
@@ -238,7 +238,7 @@ four scopes, and `morning.py` checks for the two read scopes before calling.
 
 ## Scheduling (documented, not created)
 
-Run it on weekdays at 07:30 Asia/Taipei, after the 04:00 pipeline. Prefer **local**, because the
+Run it on weekdays at 07:30 Asia/Taipei, after the 00:00 pipeline. Prefer **local**, because the
 experience DB, the Sheet token and the pipeline ledger live on this machine. A `/schedule` cloud routine
 would not see them. Also, the user disabled the earlier cloud routine on 2026-10-24 and asked for local
 runs (memory note job-tracker-google-sheet).

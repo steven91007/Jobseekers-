@@ -117,7 +117,14 @@ function rows<T>(r: SheetResult, key = "rows"): T[] {
 
 export async function dailyList(): Promise<PipelineList<DailyRow>> {
   const r = await sheetAction("pipeline_list", { all: true });
-  return { rows: rows<DailyRow>(r), sheetUrl: sheetUrl() };
+  // Same rule as the Sheet (daily_pipeline.py show_score): low scores are not shown, unless the candidate said 是.
+  const least = Number(process.env.PIPELINE_SHOW_SCORE || 7);
+  const sinceEnv = process.env.PIPELINE_SHOW_SINCE || "2026-12-01";
+  const since = sinceEnv === "0" ? "" : sinceEnv;
+  const shown = rows<DailyRow>(r).filter(
+    (x) => (typeof x.score !== "number" || x.score >= least || x.decision === "是") && !(x.date && x.date < since),
+  );
+  return { rows: shown, sheetUrl: sheetUrl() };
 }
 
 export async function interestList(): Promise<PipelineList<InterestRow>> {

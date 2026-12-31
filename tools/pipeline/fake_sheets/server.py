@@ -71,6 +71,7 @@ class Sheet:
         self.rows, self.cols, self.frozen = rows, cols, 0
         self.cells = {}  # (r, c) 0-based → raw cell
         self.widths = {}
+        self.hidden = set()
 
     def check(self, r, c):
         if r >= self.rows or c >= self.cols or r < 0 or c < 0:
@@ -261,6 +262,9 @@ class FakeSheets:
                     raise ApiError(400, "column index exceeds grid limits")
                 for c in range(r["startIndex"], r["endIndex"]):
                     sh.widths[c] = a["properties"]["pixelSize"]
+            elif "hiddenByUser" in a["properties"]:
+                for x in range(r["startIndex"], r["endIndex"]):
+                    (sh.hidden.add if a["properties"]["hiddenByUser"] else sh.hidden.discard)(x + 1)
             return {}
         if kind == "appendDimension":
             sh = self.by_id(a["sheetId"])
@@ -282,7 +286,7 @@ class FakeSheets:
             nr = (keep[-1] + 1) if keep else 0
             grid = grid[:nr]
             out[s.title] = {
-                "id": s.id, "frozen": s.frozen,
+                "id": s.id, "frozen": s.frozen, "hidden": sorted(s.hidden),
                 "display": [[x.get("formattedValue", "") for x in row] for row in grid],
                 "formulas": [[(x.get("userEnteredValue") or {}).get("formulaValue", "") for x in row] for row in grid],
                 "links": [[x.get("hyperlink") for x in row] for row in grid],

@@ -746,6 +746,16 @@ class Backend:
             if rule:
                 bk.validate(tab, 2, c, rule, n)
 
+    @staticmethod
+    def by_date_formula(src, width, least=0):
+        q, last = f"'{src}'!", col_letter(width)
+        low = ""
+        if least and src == PIPE_NAME:
+            keys = [c[0] for c in PIPE_COLS]
+            s, d = (col_letter(keys.index(k) + 1) for k in ("score", "decision"))
+            low = f', ({q}{s}2:{s}>={least})+({q}{s}2:{s}="")+({q}{d}2:{d}="是")>0'
+        return f'=IFERROR(FILTER({q}A2:{last}, IFERROR(INT({q}A2:A)=$B$1, FALSE){low}), "這天沒有資料")'
+
     def by_date_tab(self, name, src, width):
         bk = self.book
         tab = bk.tab(name) or bk.add_sheet(name, cols=max(26, width))
@@ -757,7 +767,7 @@ class Backend:
         bk.validate(tab, 1, 2, {"condition": {"type": "DATE_IS_VALID"}, "strict": True})
         bk.set(tab, 1, 3, "← 點兩下選日期")
         bk.set(tab, 3, 1, Formula(f"={{{q}A1:{last}1}}"))
-        bk.set(tab, 4, 1, Formula(f'=IFERROR(FILTER({q}A2:{last}, IFERROR(INT({q}A2:A)=$B$1, FALSE)), "這天沒有資料")'))
+        bk.set(tab, 4, 1, Formula(self.by_date_formula(src, width)))
         bk.fmt({"repeatCell": {"range": bk.rng(tab, 1, 1, 3, width), "cell": {"userEnteredFormat": {"textFormat": {"bold": True}}},
                                "fields": "userEnteredFormat.textFormat.bold"}})
         bk.fmt({"updateSheetProperties": {"properties": {"sheetId": tab.id, "gridProperties": {"frozenRowCount": 3}},
@@ -908,6 +918,30 @@ class Backend:
         if b.get("all"):
             out["rows"] = rows
         return out
+
+    def a_pipeline_hide_low(self, b):
+        """Hide the 每日職缺 rows under `min` (candidate's rule 2026-12-29); min 0 shows every row again. The rows stay
+        in the tab, so the search still knows them as seen. Rows without a score and rows decided 是 stay visible.
+        `since` (YYYY-MM-DD) hides every older row."""
+        least, since = b.get("min", 7), b.get("since") or ""
+        tab = self.ptab(PIPE_NAME)
+        last = self.last_tab_row(tab)
+        low = {r["row"] for r in self.read_tab(tab, PIPE_COLS)
+               if (isinstance(r.get("score"), (int, float)) and r["score"] < least and r.get("decision") != "是")
+               or (r.get("date") and r["date"] < since)}
+        start = 2
+        for r in range(3, last + 2):  # one request per run of rows with the same state
+            if r > last or (r in low) != (start in low):
+                self.book.fmt({"updateDimensionProperties": {
+                    "range": {"sheetId": tab.id, "dimension": "ROWS", "startIndex": start - 1, "endIndex": r - 1},
+                    "properties": {"hiddenByUser": start in low}, "fields": "hiddenByUser"}})
+                start = r
+        view = self.book.tab(PIPE_NAME + "_依日期")
+        if view is not None:
+            f = self.by_date_formula(PIPE_NAME, len(PIPE_COLS), least)
+            if formula(view.cell(4, 1)) != f:
+                self.book.set(view, 4, 1, Formula(f))
+        return {"hidden": len(low), "shown": max(last - 1, 0) - len(low)}
 
     def a_interest_list(self, b):
         rows = self.read_tab(self.ptab(INTEREST_NAME), INTEREST_COLS)

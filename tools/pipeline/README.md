@@ -1,6 +1,6 @@
 # 每日職缺流程(daily pipeline)
 
-每天 04:00(台北時間)自動執行。電腦在睡眠時會被喚醒,跑完才讓它再睡:
+每天 00:00(台北時間;Windows 舊排程檔仍是 04:00)自動執行。電腦在睡眠時會被喚醒,跑完才讓它再睡:
 
 1. **搜尋**:headless `claude -p "/daily-job-tracker --hours 48 --pipeline"` 找新職缺。
 2. **德語閘門**:重抓每筆 JD 原文,由 `german_gate.py` 判斷是否需要德語(模型必須逐字引用,程式再驗證)。需要德語的不評分、不寫入 Sheet,只列在今日摘要的「因德語要求排除」。你貼的興趣職缺也一樣:標為「略過」,不產 CV。
@@ -49,7 +49,7 @@
 
 1. **Cloud 專案**:到 Google Cloud console 建立或選一個專案。在 **APIs & Services → Library** 啟用 **Google Drive API** 和 **Google Sheets API**。
 2. **OAuth consent screen**:User type 選 **External**。把自己加進 test users,然後把 Publishing status 改成 **In production**。個人使用不需要送審,登入時會看到「Google 尚未驗證這個應用程式」,按「進階 → 前往」即可。
-   **一定要 In production**:停在 Testing 狀態時,Google 會在 7 天後讓 refresh token 失效,04:00 的排程就會停擺。
+   **一定要 In production**:停在 Testing 狀態時,Google 會在 7 天後讓 refresh token 失效,每日排程就會停擺。
 3. **Desktop client**:到 **Credentials → Create credentials → OAuth client ID**,類型選 **Desktop app**。下載 JSON,存成 `~/.config/ai-job-tracker/google_client_secret.json`(舊檔名 `drive_client_secret.json` 也接受)。
 4. **安裝套件**:`sudo apt install python3-google-auth-oauthlib`(會一起裝 google-auth 與 requests)。
 5. **登入**:執行 `python3 .claude/skills/daily-job-tracker/scripts/google_auth.py --auth`,把印出的網址貼到 Windows Chrome 並允許。WSL 會轉送 localhost,登入完會自動回到程式。權限是 `drive.file` 與 `spreadsheets`,token 存在 `~/.config/ai-job-tracker/google_token.json`,之後排程會自動更新它。
@@ -179,6 +179,8 @@ python3 -m unittest discover -s tools/pipeline/tests                            
 | `PIPELINE_MAX_CV` | 5 | 每天最多產生幾份 CV |
 | `PIPELINE_AUTO_CV_SCORE` | 7 | 每日職缺幾分以上不等你決定就直接產 CV(「決定=否」的不產);`0` 關閉 |
 | `PIPELINE_AUTO_CV_DAYS` | 7 | 只自動處理最近幾天加入的列 |
+| `PIPELINE_SHOW_SCORE` | 7 | 低於這個分數的每日職缺不顯示(Sheet 隱藏列、dashboard、每日摘要、早上摘要);資料保留,避免重複搜尋。沒有評分的和「決定=是」的照常顯示;`0` 全部顯示 |
+| `PIPELINE_SHOW_SINCE` | 2026-12-01 | 更早加入的每日職缺不顯示(同上,資料保留);`0` 全部顯示 |
 | `PIPELINE_MAX_ATTEMPTS` | 2 | 失敗幾次後標「失敗」 |
 | `PIPELINE_CAREERS` | 開啟 | 設為 `0` 就不讀公司官網 |
 | `PIPELINE_CAREERS_MAX` | 25 | 每天最多幾筆官網職缺送評分 |
@@ -245,7 +247,7 @@ uv pip install --python ~/.local/bin/python3 --break-system-packages google-auth
 
 ```bash
 python3 tools/pipeline/macos/schedule.py test        # 先測:在背景環境跑 Pages、Safari、通知(不碰 Sheet),權限視窗按「允許」
-python3 tools/pipeline/macos/schedule.py install     # 每日 04:00、平日早晨 07:30、看門狗 06:30/09:00/13:30/18:30,加上常駐的 dashboard
+python3 tools/pipeline/macos/schedule.py install     # 每日 00:00、平日早晨 07:30、看門狗 06:30/09:00/13:30/18:30,加上常駐的 dashboard
 python3 tools/pipeline/macos/schedule.py install dashboard   # 只裝 dashboard(不開排程)
 python3 tools/pipeline/macos/schedule.py status
 python3 tools/pipeline/macos/schedule.py run daily   # 現在跑一次(正式 Sheet)

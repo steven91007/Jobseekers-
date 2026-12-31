@@ -1,6 +1,6 @@
 """Daily job pipeline: search → score → 每日職缺, 興趣職缺 → score, CV + cover letter for the queue, 今日摘要.
 
-    python3 daily_pipeline.py                      # the scheduled run (Task Scheduler, 04:00 Asia/Taipei)
+    python3 daily_pipeline.py                      # the scheduled run (launchd, 00:00 Asia/Taipei)
     python3 daily_pipeline.py --dry-run --fixture-jobs jobs.json   # no Claude/Codex calls, fake scores
     python3 daily_pipeline.py --only search|interest|cv|summary [--force]
 
@@ -27,7 +27,7 @@ Idempotent: data/pipeline/runs/<date>.json records each step and each job's sub-
 a rerun resumes where it stopped and never duplicates; the Sheet dedupes by URL as well. Never submits an
 application. Logs: data/pipeline/logs/.
 
-Env: PIPELINE_CAREERS=0 (careers pages off) · PIPELINE_INDEED=0 (Indeed connector off; `daily` = every day instead of weekly) · PIPELINE_MAX_CV=5 · PIPELINE_AUTO_CV_SCORE=7 (0 = off) · PIPELINE_AUTO_CV_DAYS=7 · PIPELINE_MAX_ATTEMPTS=2 · PIPELINE_HOURS=48 · PIPELINE_CV_TIMEOUT=5400 (s) ·
+Env: PIPELINE_CAREERS=0 (careers pages off) · PIPELINE_INDEED=0 (Indeed connector off; `daily` = every day instead of weekly) · PIPELINE_MAX_CV=5 · PIPELINE_AUTO_CV_SCORE=7 (0 = off) · PIPELINE_AUTO_CV_DAYS=7 · PIPELINE_SHOW_SCORE=7 (lower 每日職缺 rows are hidden; 0 = show all) · PIPELINE_SHOW_SINCE=2026-12-01 (older ones too; 0 = show all) · PIPELINE_MAX_ATTEMPTS=2 · PIPELINE_HOURS=48 · PIPELINE_CV_TIMEOUT=5400 (s) ·
 PIPELINE_DATA=<repo>/data/pipeline · PIPELINE_BROWSER_JD=0 (no Chrome fallback) · PIPELINE_MODEL=opus · CLAUDE_BIN=claude · CODEX_BIN=codex · AI_JOB_TRACKER_SHEET_CONFIG.
 """
 import argparse
@@ -787,6 +787,8 @@ def step_cv(ctx):
 
     def generate(i, job):
         run_id = f"pipeline-{ctx.day}-{i + 1}"
+        if (DATA / "logs" / f"{ctx.day}_cv_{run_id}.json").exists():  # a second run on the same day keeps the first log
+            run_id += time.strftime("-%H%M%S")
         over = (f"已執行 {(time.time() - t0) / 3600:.1f} 小時(上限 {max_runtime / 3600:.1f})"
                 if time.time() - t0 > max_runtime else
                 f"本次花費 ${ctx.cost:.2f}(上限 ${max_cost})" if ctx.cost > max_cost else "")
@@ -987,8 +989,28 @@ def fail(ctx, job, rec, prior_fail, max_attempts, reason):
     ctx.ledger.save()
 
 
+def show_score():
+    """每日職缺 rows under this score are not shown (Sheet, dashboard, summaries); 0 = show all."""
+    return env_int("PIPELINE_SHOW_SCORE", 7)
+
+
+def show_since():
+    """每日職缺 rows found before this day are not shown (candidate, 2026-12-29); "0" = show all days."""
+    v = os.environ.get("PIPELINE_SHOW_SINCE") or "2026-12-01"
+    return "" if v == "0" else v
+
+
+def hide_low(ctx):
+    try:
+        got = ctx.sheet.update("pipeline_hide_low", min=show_score(), since=show_since())
+        ctx.log(f"sheet: 隱藏 {got.get('hidden', 0)} 筆每日職缺(低於 {show_score()} 分,或早於 {show_since() or '—'})")
+    except Exception as e:  # display only: never blocks a step
+        ctx.log(f"sheet: 隱藏低分列失敗: {e}")
+
+
 def step_notion(ctx, label="notion"):
     """Sheet → Notion mirror of 每日職缺 / 興趣職缺 (new rows + rows whose 決定/處理狀態/… changed)."""
+    hide_low(ctx)
     moved = ctx.sheet.update("submissions_relink").get("changed", [])  # before the mirror, so Notion gets the right rows
     if moved:
         ctx.log(f"{label}: 修正 {len(moved)} 筆投遞表單列連結")
@@ -1010,7 +1032,10 @@ def summary_markdown(ctx):
     led = ctx.ledger.d["steps"]
     new = sorted(led.get("search", {}).get("new", []), key=lambda r: -(r.get("score") or 0))
     produced = led.get("cv", {}).get("produced", [])
-    undecided = len(ctx.sheet.read("pipeline_list").get("undecided", []))
+    seen = lambda r: ((not isinstance(r.get("score"), (int, float)) or r["score"] >= show_score())
+                      and not (r.get("date") and r["date"] < show_since()))
+    undecided = sum(map(seen, ctx.sheet.read("pipeline_list").get("undecided", [])))
+    top = [r for r in new if seen(r)][:5]
     cfg = sheet.config() if sheet.CONFIG.exists() else {}
     lines = [f"# 每日職缺摘要 {ctx.day}", "",
              f"- 新職缺:**{len(new)}** 筆(搜尋 {led.get('search', {}).get('hours', '—')} 小時內,找到 {led.get('search', {}).get('found', 0)} 筆有連結)",
@@ -1028,7 +1053,7 @@ def summary_markdown(ctx):
         lines += [f"- {x.get('company') or x['url']} · 評分 {x['score']}/10 · {'; '.join(x.get('reasons') or [])}\n  {x['url']}" for x in low]
     lines += ["", "## 前 5 名(依評分)"]
     lines += [f"{i}. **{r.get('score') or '—'}** · {r['company']} — {r['title']}({r.get('city') or ''} {r.get('country') or ''},{r.get('mode') or ''})· {r.get('type') or ''}\n   {'; '.join(r.get('reasons') or [])}\n   {r['url']}"
-              for i, r in enumerate(new[:5], 1)] or ["今天沒有新職缺。"]
+              for i, r in enumerate(top, 1)] or [f"今天沒有 {show_score()} 分以上的新職缺。" if new else "今天沒有新職缺。"]
     lines += ["", "## 已產 CV"]
     lines += [f"- {p['company']} — {p['title']} · ATS {p.get('ats') if p.get('ats') is not None else '—'} · {p.get('app_dir') or ''}"
               + (f" · 評分 {p['auto_score']},自動產生" if p.get("auto_score") else "")

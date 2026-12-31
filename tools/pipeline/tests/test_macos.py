@@ -133,7 +133,7 @@ class Schedule(unittest.TestCase):
             p = plistlib.loads(plistlib.dumps(schedule.plist(name, Path("/r"), Path("/h"))))
             self.assertEqual(p["WorkingDirectory"], "/r")
             self.assertTrue(p["EnvironmentVariables"]["PATH"].startswith("/h/.npm-global/bin:/h/.local/bin:"))
-        self.assertEqual(schedule.plist("daily")["StartCalendarInterval"], [{"Hour": 4, "Minute": 0}])
+        self.assertEqual(schedule.plist("daily")["StartCalendarInterval"], [{"Hour": 0, "Minute": 0}])
         self.assertEqual([d["Weekday"] for d in schedule.plist("morning")["StartCalendarInterval"]], [1, 2, 3, 4, 5])
         self.assertEqual(len(schedule.plist("watchdog")["StartCalendarInterval"]), 4)
 

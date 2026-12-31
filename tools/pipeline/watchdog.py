@@ -93,7 +93,7 @@ def check(now=None, data=None):
     ledger = read_json(data / "runs" / f"{day}.json")
     if now.time() >= DUE and not held:
         if not ledger:
-            alerts.append({"rule": "not-run", "msg": f"{day} 沒有 daily pipeline 紀錄(04:00 排程沒跑?)"})
+            alerts.append({"rule": "not-run", "msg": f"{day} 沒有 daily pipeline 紀錄(每日排程沒跑?)"})
         elif "search" in (ledger.get("steps") or {}) and not (ledger["steps"].get("summary") or {}).get("text"):
             alerts.append({"rule": "not-run", "msg": f"{day} 的 pipeline 沒有跑完(沒有今日摘要)"})
 

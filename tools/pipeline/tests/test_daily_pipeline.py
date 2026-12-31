@@ -43,7 +43,7 @@ class Pipeline(unittest.TestCase):
                     "DRIVE_ACCESS_TOKEN": "fake-token", "AI_JOB_TRACKER_CONF_DIR": str(t / "conf"), "CLAUDE_BIN": str(HERE / "fake_claude.py"),
                     "CODEX_BIN": str(HERE / "fake_codex.py"), "FAKE_CLAUDE_LOG": str(self.claude_log),
                     "FAKE_CLAUDE_JOBS": str(self.jobs), "FAKE_CLAUDE_OUT": str(t / "out"), "CLAUDECODE": "1",
-                    "PIPELINE_AUTO_CV_SCORE": "0"}  # these tests are about the candidate's 決定; the rule has its own
+                    "PIPELINE_AUTO_CV_SCORE": "0", "PIPELINE_SHOW_SINCE": "0"}  # these tests are about the candidate's 決定; the rule has its own
 
     def tearDown(self):
         self.drive_srv.shutdown()
@@ -309,7 +309,7 @@ class AutoCv(unittest.TestCase):
         rows = [r("eight", 8), r("nine", 9), r("seven", 7), r("six", 6), r("none", ""), r("skipped", 9, state="略過"),
                 r("done", 9, state="已產 CV"), r("old", 9, "2026-12-21"), r("edge", 8, "2026-12-22")]
         self.assertEqual(self.queue(rows, [r("chosen", 4)]), ["chosen", "nine", "eight", "edge", "seven"])
-        self.assertEqual(self.queue(rows, env={"PIPELINE_AUTO_CV_SCORE": "0"}), [])
+        self.assertEqual(self.queue(rows, env={"PIPELINE_AUTO_CV_SCORE": "0", "PIPELINE_SHOW_SINCE": "0"}), [])
 
 
 class Summary(unittest.TestCase):
@@ -320,7 +320,7 @@ class Summary(unittest.TestCase):
         class S:
             write = True
             def read(self, action, **kw):
-                return {"undecided": [1, 2]}
+                return {"undecided": [{"score": 8}, {"score": ""}, {"score": 4}]}  # 4 is hidden
         ctx = type("C", (), {})()
         ctx.day, ctx.cost, ctx.failures, ctx.sheet = "2026-11-01", 1.5, [], S()
         ctx.ledger = type("L", (), {"d": {"steps": {"interest": {"scored": [
