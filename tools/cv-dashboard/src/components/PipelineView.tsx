@@ -1,32 +1,50 @@
 // Pipeline page (#/pipeline/<tab>): the Google Sheet tabs 每日職缺 / 興趣職缺 / 投遞表單 through the
 // Python backend (push_to_sheet.py → Sheets API). Decide 是/否 and write 備註 on the daily jobs, paste links of jobs you want,
 // and see the submissions with their CV view and the 表單問答 button. Built for the phone too.
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { DailyRow, Decision, InterestAppendResult, PipelineList, Referral, SubmissionRow } from "../../shared/pipeline";
 import { api } from "../api";
 import { FormAnswersButton } from "./FormAnswers";
-import { Badge } from "./ui";
+import { LetterButton, MakeCvButton, useMakeJobs } from "./MakeButtons";
+import { Badge, scoreColor } from "./ui";
 
 export type PipelineTab = "daily" | "interest" | "submissions";
 
-const TABS: { id: PipelineTab; label: string }[] = [
-  { id: "daily", label: "每日職缺" },
-  { id: "interest", label: "興趣職缺" },
-  { id: "submissions", label: "投遞表單" },
-];
+/** label = the Google Sheet tab name. */
+const TABS: Record<PipelineTab, { label: string; title: string; hint: string }> = {
+  daily: { label: "每日職缺", title: "每日職缺", hint: "每天自動找到的 7 分以上職缺。決定與備註會直接寫回 Google Sheet。" },
+  interest: { label: "興趣職缺", title: "興趣職缺", hint: "你自己貼的職缺連結,下一次每日流程會評分並產履歷。" },
+  submissions: { label: "投遞表單", title: "投遞進度", hint: "每份申請走到哪一步。點一列看細節。" },
+};
 
 const errText = (e: unknown) => String((e as Error)?.message ?? e);
 
-function useList<T>(load: () => Promise<PipelineList<T>>, reloadKey: number) {
-  const [data, setData] = useState<PipelineList<T> | null>(null);
+/** The server's last list shows at once; the fresh one from the Sheet replaces it a few seconds later. */
+function useList<T>(load: (cached?: boolean) => Promise<PipelineList<T>>, reloadKey: number) {
+  const [data, setRaw] = useState<PipelineList<T> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  /** Edits made on this page: a list read before an edit must not undo it on the screen. */
+  const edits = useRef(0);
+  const first = useRef(true); // a tab just opened; later loads are a refresh the candidate asked for
+  const setData = useCallback((f: (d: PipelineList<T> | null) => PipelineList<T> | null) => {
+    edits.current++;
+    setRaw(f);
+  }, []);
   useEffect(() => {
     let alive = true;
     setLoading(true);
     setError(null);
-    load()
-      .then((d) => alive && setData(d))
+    (async () => {
+      const now = await load(first.current);
+      if (!alive) return;
+      first.current = false;
+      const at = edits.current;
+      setRaw(now);
+      if (!now.stale) return;
+      const fresh = await load();
+      if (alive && at === edits.current) setRaw(fresh);
+    })()
       .catch((e) => alive && setError(errText(e)))
       .finally(() => alive && setLoading(false));
     return () => {
@@ -35,6 +53,12 @@ function useList<T>(load: () => Promise<PipelineList<T>>, reloadKey: number) {
   }, [load, reloadKey]);
   return { data, setData, error, loading };
 }
+
+const Updating = () => (
+  <div className="updating" role="status">
+    更新中…
+  </div>
+);
 
 /** sheet_url + "#gid=…&range=A3" (the 投遞表單列 link points inside the spreadsheet). */
 function sheetLink(sheetUrl: string | null, href: string | undefined): string | null {
@@ -191,9 +215,10 @@ function NoteEdit({ value, onSave }: { value: string; onSave: (note: string) => 
   );
 }
 
-function DailyTab({ reloadKey, onSheet }: { reloadKey: number; onSheet: (u: string | null) => void }) {
+function DailyTab({ reloadKey, onSheet, onMade }: { reloadKey: number; onSheet: (u: string | null) => void; onMade: () => void }) {
   const { data, setData, error, loading } = useList(api.pipelineDaily, reloadKey);
-  const [filter, setFilter] = useState<DecisionFilter>("未確認");
+  const make = useMakeJobs(onMade);
+  const [filter, setFilter] = useState<DecisionFilter>("全部");
   /** Cards changed here stay visible under the current filter until the next refresh. */
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const [rowErr, setRowErr] = useState<Record<string, string>>({});
@@ -234,6 +259,7 @@ function DailyTab({ reloadKey, onSheet }: { reloadKey: number; onSheet: (u: stri
   if (error && !data) return <div className="error">無法載入每日職缺:{error}</div>;
   return (
     <>
+      {loading && data && <Updating />}
       {error && <div className="error">重新整理失敗:{error}</div>}
       <div className="pipe-filter" role="group" aria-label="依決定篩選">
         <span className="muted">決定</span>
@@ -270,6 +296,7 @@ function DailyTab({ reloadKey, onSheet }: { reloadKey: number; onSheet: (u: stri
                     <Badge tone={stateTone(r.state)}>{r.state || "—"}</Badge>
                     <RowLinks r={r} sheetUrl={data?.sheetUrl ?? null} />
                     <span className="spacer" />
+                    <MakeCvButton url={r.url} tab="daily" company={r.company} state={r.state} make={make} />
                     {(["是", "否"] as const).map((d) => (
                       <button
                         key={d}
@@ -296,6 +323,7 @@ function DailyTab({ reloadKey, onSheet }: { reloadKey: number; onSheet: (u: stri
 // ---------- 興趣職缺 ----------
 
 function InterestTab({ reloadKey, onSheet, onAdded }: { reloadKey: number; onSheet: (u: string | null) => void; onAdded: () => void }) {
+  const make = useMakeJobs(onAdded);
   const { data, error, loading } = useList(api.pipelineInterest, reloadKey);
   const [url, setUrl] = useState("");
   const [note, setNote] = useState("");
@@ -357,7 +385,8 @@ function InterestTab({ reloadKey, onSheet, onAdded }: { reloadKey: number; onShe
         <div className="error">無法載入興趣職缺:{error}</div>
       ) : (
         <>
-          {error && <div className="error">重新整理失敗:{error}</div>}
+          {loading && data && <Updating />}
+      {error && <div className="error">重新整理失敗:{error}</div>}
           {rows.length === 0 ? (
             <div className="empty panel">還沒有興趣職缺。貼上一個連結試試。</div>
           ) : (
@@ -380,6 +409,8 @@ function InterestTab({ reloadKey, onSheet, onAdded }: { reloadKey: number; onShe
                     <div className="pipe-actions">
                       <Badge tone={stateTone(r.state)}>{r.state || "尚未處理(等每日流程)"}</Badge>
                       <RowLinks r={r} sheetUrl={data?.sheetUrl ?? null} />
+                      <span className="spacer" />
+                      {(!r.state || r.state === "待產 CV" || r.state === "失敗") && <MakeCvButton url={r.url} tab="interest" company={r.company || "興趣職缺"} state={r.state} make={make} />}
                     </div>
                   </div>
                 </article>
@@ -518,83 +549,238 @@ function ReferralList({ r, onSent }: { r: SubmissionRow; onSent: () => void }) {
   );
 }
 
+type Stage = "prep" | "sent" | "active" | "closed";
+const STAGES: { id: Stage; label: string; hint: string }[] = [
+  { id: "prep", label: "待投遞", hint: "履歷做好了,還沒送出" },
+  { id: "sent", label: "已送出", hint: "等公司回覆" },
+  { id: "active", label: "面試中", hint: "面試或 offer" },
+  { id: "closed", label: "已結束", hint: "被拒絕或不考慮" },
+];
+
+function stageOf(status: string): Stage {
+  if (!status || /準備中/.test(status)) return "prep";
+  if (/拒絕|不考慮/.test(status)) return "closed";
+  return /履歷送出/.test(status) ? "sent" : "active";
+}
+
+const COUNTRY_ZH: Record<string, string> = { Taiwan: "台灣", Germany: "德國", "United Kingdom": "英國", Netherlands: "荷蘭", Ireland: "愛爾蘭", Australia: "澳洲", "United States": "美國" };
+const countryOf = (r: SubmissionRow) => COUNTRY_ZH[r.country] ?? (r.country || "未註明");
+const atsOf = (r: SubmissionRow) => (r.ats === "" || r.ats == null || Number.isNaN(Number(r.ats)) ? null : Number(r.ats));
+
+type SortKey = "new" | "ats" | "company";
+const SORTS: Record<SortKey, { label: string; cmp: (a: SubmissionRow, b: SubmissionRow) => number }> = {
+  new: { label: "最新優先", cmp: (a, b) => b.date.localeCompare(a.date) || Number(b.row) - Number(a.row) },
+  ats: { label: "ATS 高到低", cmp: (a, b) => (atsOf(b) ?? -1) - (atsOf(a) ?? -1) },
+  company: { label: "公司名稱", cmp: (a, b) => a.company.localeCompare(b.company, "zh-Hant") },
+};
+
+interface SubFilter {
+  stage: Stage | "all";
+  q: string;
+  country: string;
+  sort: SortKey;
+}
+const FILTER_KEY = "cvd-sub-filter";
+const PAGE = 40;
+
+/** The filter survives a visit to a CV page and back (this browser tab only). */
+function savedFilter(): SubFilter {
+  const d: SubFilter = { stage: "prep", q: "", country: "", sort: "new" };
+  try {
+    const f = { ...d, ...(JSON.parse(sessionStorage.getItem(FILTER_KEY) ?? "{}") as Partial<SubFilter>) };
+    return { ...f, sort: f.sort in SORTS ? f.sort : "new" };
+  } catch {
+    return d;
+  }
+}
+
+function SubmissionItem({ r, onSent, onOpenRun }: { r: SubmissionRow; onSent: () => void; onOpenRun?: (jd: string, runId: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ats = atsOf(r);
+  const where = [(COUNTRY_ZH[r.city] ?? r.city) === countryOf(r) ? "" : r.city, countryOf(r), r.mode === "未註明" ? "" : r.mode].filter(Boolean).join(" · ");
+  const refs = r.referrals?.length ?? 0;
+  const jd = r.jd;
+  return (
+    <article className={`sub-item stage-${stageOf(r.status)}${open ? " open" : ""}`}>
+      <div className="sub-row">
+        <button className="sub-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          <span className="sub-ats" title="ATS 分數">
+            <b style={{ color: scoreColor(ats) }}>{ats == null ? "—" : Math.round(ats)}</b>
+            <small>ATS</small>
+          </span>
+          <span className="sub-text">
+            <span className="sub-company">{r.company || "(未填公司)"}</span>
+            <span className="sub-title">{r.title || r.url}</span>
+            <span className="sub-meta">{[where, r.date].filter(Boolean).join(" · ")}</span>
+          </span>
+          <span className="sub-state">
+            <Badge tone={statusTone(r.status)}>{r.status || "—"}</Badge>
+            {r.referral_status ? (
+              <Badge tone={referralTone(r.referral_status)}>內推 {r.referral_status}</Badge>
+            ) : (
+              refs > 0 && <span className="sub-refs">內推 {refs} 位</span>
+            )}
+          </span>
+          <span className="sub-chevron" aria-hidden>
+            ›
+          </span>
+        </button>
+        <div className="sub-links">
+          {r.url && (
+            <a className="btn btn-sm" href={r.url} target="_blank" rel="noreferrer">
+              職缺 ↗
+            </a>
+          )}
+          {r.cv_url && (
+            <a className="btn btn-sm" href={r.cv_url} target="_blank" rel="noreferrer">
+              履歷 ↗
+            </a>
+          )}
+          {r.cover_letter_url && (
+            <a className="btn btn-sm" href={r.cover_letter_url} target="_blank" rel="noreferrer">
+              求職信 ↗
+            </a>
+          )}
+          {jd && !r.cover_letter_url && !r.cover_letter && stageOf(r.status) === "prep" && (
+            <LetterButton jd={jd} company={r.company} onStarted={(runId) => onOpenRun?.(jd, runId)} />
+          )}
+          {r.jd && (
+            <a className="btn btn-sm btn-primary" href={`#/app/${encodeURIComponent(r.jd)}`} title="看履歷細節、填表結果和送出">
+              投遞頁
+            </a>
+          )}
+        </div>
+      </div>
+      {open && (
+        <div className="sub-detail">
+          <div className="pipe-kvs">
+            {r.type && <Badge tone={typeTone(r.type)}>{r.type}</Badge>}
+            {r.source && <Badge tone={r.source === "興趣" ? "badge-warn" : "badge-neutral"}>{r.source}</Badge>}
+            {r.notion_url && (
+              <a className="notion-link" href={r.notion_url} target="_blank" rel="noreferrer">
+                Notion ↗
+              </a>
+            )}
+            {!r.cv_url && <LinkOrText label="CV" text={r.cv} />}
+            {!r.cover_letter_url && <LinkOrText label="求職信" text={r.cover_letter} />}
+            <LinkOrText label="履歷版本" text={r.resume_version ?? ""} url={r.resume_version_url} />
+          </div>
+          {r.process && (
+            <div className="pipe-process">
+              <span className="muted">求職過程</span>
+              <div>{r.process}</div>
+            </div>
+          )}
+          <ReferralList r={r} onSent={onSent} />
+          {r.app_dir && (
+            <div className="pipe-dir">
+              <span className="muted">檔案位置</span> <span className="mono faint">{r.app_dir}</span>
+            </div>
+          )}
+          {r.jd && (
+            <div className="pipe-actions">
+              <SubmissionApply jd={r.jd} company={r.company} onOpenRun={onOpenRun} />
+            </div>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
 function SubmissionsTab({ reloadKey, onSheet, onOpenRun }: { reloadKey: number; onSheet: (u: string | null) => void; onOpenRun?: (jd: string, runId: string) => void }) {
   const [localKey, setLocalKey] = useState(0);
   const { data, error, loading } = useList(api.pipelineSubmissions, reloadKey + localKey);
+  const [f, setF] = useState<SubFilter>(savedFilter);
+  const [limit, setLimit] = useState(PAGE);
+  const set = (p: Partial<SubFilter>) => {
+    setF((x) => ({ ...x, ...p }));
+    setLimit(PAGE);
+  };
   useEffect(() => onSheet(data?.sheetUrl ?? null), [data, onSheet]);
-  const rows = useMemo(() => [...(data?.rows ?? [])].sort((a: SubmissionRow, b: SubmissionRow) => b.date.localeCompare(a.date)), [data]);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(FILTER_KEY, JSON.stringify(f));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [f]);
+
+  const all = useMemo(() => data?.rows ?? [], [data]);
+  const countries = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const r of all) n.set(countryOf(r), (n.get(countryOf(r)) ?? 0) + 1);
+    return [...n].sort((a, b) => b[1] - a[1]);
+  }, [all]);
+  /** Search + country; the stage tiles count these rows. */
+  const matched = useMemo(() => {
+    const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
+    return all.filter((r) => {
+      if (f.country && countryOf(r) !== f.country) return false;
+      const text = `${r.company} ${r.title} ${r.city} ${countryOf(r)} ${r.type}`.toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+  }, [all, f.q, f.country]);
+  const shown = useMemo(
+    () => matched.filter((r) => f.stage === "all" || stageOf(r.status) === f.stage).sort(SORTS[f.sort].cmp),
+    [matched, f.stage, f.sort],
+  );
+
   if (loading && !data) return <div className="loading">載入中…</div>;
   if (error && !data) return <div className="error">無法載入投遞表單:{error}</div>;
+  const filtered = f.q !== "" || f.country !== "";
   return (
     <>
+      {loading && data && <Updating />}
       {error && <div className="error">重新整理失敗:{error}</div>}
-      {rows.length === 0 ? (
-        <div className="empty panel">投遞表單目前是空的</div>
+      <div className="stage-tiles" role="group" aria-label="依階段篩選">
+        {STAGES.map((s) => (
+          <button key={s.id} className={`stage-tile stage-${s.id}`} aria-pressed={f.stage === s.id} onClick={() => set({ stage: f.stage === s.id ? "all" : s.id })} title={s.hint}>
+            <span className="n">{matched.filter((r) => stageOf(r.status) === s.id).length}</span>
+            <span className="l">{s.label}</span>
+            <span className="h">{s.hint}</span>
+          </button>
+        ))}
+      </div>
+      <div className="sub-tools">
+        <input type="search" value={f.q} onChange={(e) => set({ q: e.target.value })} placeholder="搜尋公司、職稱或城市" aria-label="搜尋公司、職稱或城市" />
+        <select value={f.country} onChange={(e) => set({ country: e.target.value })} aria-label="國家">
+          <option value="">所有國家</option>
+          {countries.map(([c, n]) => (
+            <option key={c} value={c}>
+              {c}({n})
+            </option>
+          ))}
+        </select>
+        <select value={f.sort} onChange={(e) => set({ sort: e.target.value as SortKey })} aria-label="排序">
+          {(Object.keys(SORTS) as SortKey[]).map((k) => (
+            <option key={k} value={k}>
+              {SORTS[k].label}
+            </option>
+          ))}
+        </select>
+        <span className="muted sub-count">
+          {f.stage === "all" ? "全部" : STAGES.find((s) => s.id === f.stage)?.label} {shown.length} 筆
+        </span>
+        {(filtered || f.stage !== "all") && (
+          <button className="btn-sm btn-ghost" onClick={() => set({ stage: "all", q: "", country: "" })}>
+            顯示全部
+          </button>
+        )}
+      </div>
+      {shown.length === 0 ? (
+        <div className="empty panel">{all.length ? "沒有符合條件的投遞" : "投遞表單目前是空的"}</div>
       ) : (
-        <div className="pipe-list">
-          {rows.map((r) => (
-            <article key={`${r.row}-${r.url}`} className="pipe-card pipe-sub panel">
-              <div className="pipe-main">
-                <div className="pipe-head">
-                  {r.type && <Badge tone={typeTone(r.type)}>{r.type}</Badge>}
-                  {r.source && <Badge tone={r.source === "興趣" ? "badge-warn" : "badge-neutral"}>{r.source}</Badge>}
-                  <JobLink url={r.url} company={r.company} title={r.title} />
-                </div>
-                <Place r={r} />
-                <div className="pipe-kvs">
-                  <Badge tone={statusTone(r.status)}>{r.status || "—"}</Badge>
-                  {r.referral_status && (
-                    <Badge tone={referralTone(r.referral_status)} title="內推狀態">
-                      內推 {r.referral_status}
-                    </Badge>
-                  )}
-                  {r.ats !== "" && r.ats != null && (
-                    <span className="pipe-kv">
-                      <span className="muted">ATS</span> <b>{r.ats}</b>
-                    </span>
-                  )}
-                  <LinkOrText label="CV" text={r.cv} url={r.cv_url} />
-                  <LinkOrText label="Cover letter" text={r.cover_letter} url={r.cover_letter_url} />
-                  {r.notion_url && (
-                    <a className="notion-link" href={r.notion_url} target="_blank" rel="noreferrer">
-                      Notion ↗
-                    </a>
-                  )}
-                  {r.resume_version && <LinkOrText label="履歷版本" text={r.resume_version} url={r.resume_version_url} />}
-                </div>
-                {r.process && (
-                  <div className="pipe-process">
-                    <span className="muted">求職過程</span>
-                    <div>{r.process}</div>
-                  </div>
-                )}
-                <ReferralList r={r} onSent={() => setLocalKey((k) => k + 1)} />
-                {r.app_dir && (
-                  <div className="pipe-dir">
-                    <span className="muted">應用資料夾</span>{" "}
-                    {r.jd ? (
-                      <a className="mono" href={`#/app/${encodeURIComponent(r.jd)}`} title="開啟這份 CV">
-                        {r.app_dir}
-                      </a>
-                    ) : (
-                      <span className="mono faint" title="dashboard 的 applications 表裡沒有這個資料夾">
-                        {r.app_dir}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {r.jd && (
-                  <div className="pipe-actions">
-                    <a className="btn btn-sm" href={`#/app/${encodeURIComponent(r.jd)}`}>
-                      CV 檢視
-                    </a>
-                    <SubmissionApply jd={r.jd} company={r.company} onOpenRun={onOpenRun} />
-                  </div>
-                )}
-              </div>
-            </article>
+        <div className="sub-list panel">
+          {shown.slice(0, limit).map((r) => (
+            <SubmissionItem key={`${r.row}-${r.url}`} r={r} onSent={() => setLocalKey((k) => k + 1)} onOpenRun={onOpenRun} />
           ))}
         </div>
+      )}
+      {shown.length > limit && (
+        <button className="sub-more" onClick={() => setLimit((n) => n + PAGE)}>
+          再顯示 {Math.min(PAGE, shown.length - limit)} 筆(還有 {shown.length - limit} 筆)
+        </button>
       )}
     </>
   );
@@ -605,19 +791,19 @@ function SubmissionsTab({ reloadKey, onSheet, onOpenRun }: { reloadKey: number; 
 export function PipelineView({ tab, onOpenRun }: { tab: PipelineTab; onOpenRun?: (jd: string, runId: string) => void }) {
   const [reloadKey, setReloadKey] = useState(0);
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
-  const refresh = () => setReloadKey((k) => k + 1);
-  const label = TABS.find((t) => t.id === tab)?.label ?? "";
+  const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
+  const page = TABS[tab];
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Pipeline</h1>
-          <div className="muted">Google Sheet 的每日職缺、興趣職缺與投遞表單。決定與備註會直接寫回 Sheet。</div>
+          <h1>{page.title}</h1>
+          <div className="muted">{page.hint}</div>
         </div>
         <div className="row-actions">
           {sheetUrl && (
-            <a className="btn btn-sm" href={sheetUrl} target="_blank" rel="noreferrer" title={`在 Google Sheet 開啟(「${label}」分頁)`}>
-              Google Sheet:{label} ↗
+            <a className="btn btn-sm" href={sheetUrl} target="_blank" rel="noreferrer" title={`在 Google Sheet 開啟(「${page.label}」分頁)`}>
+              Google Sheet ↗
             </a>
           )}
           <button className="btn-sm" onClick={refresh}>
@@ -625,22 +811,8 @@ export function PipelineView({ tab, onOpenRun }: { tab: PipelineTab; onOpenRun?:
           </button>
         </div>
       </div>
-      <div className="tabs pipe-tabs" role="tablist" aria-label="Pipeline 分頁">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => {
-              window.location.hash = `#/pipeline/${t.id}`;
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" aria-label={label}>
-        {tab === "daily" && <DailyTab reloadKey={reloadKey} onSheet={setSheetUrl} />}
+      <div>
+        {tab === "daily" && <DailyTab reloadKey={reloadKey} onSheet={setSheetUrl} onMade={refresh} />}
         {tab === "interest" && <InterestTab reloadKey={reloadKey} onSheet={setSheetUrl} onAdded={refresh} />}
         {tab === "submissions" && <SubmissionsTab reloadKey={reloadKey} onSheet={setSheetUrl} onOpenRun={onOpenRun} />}
       </div>

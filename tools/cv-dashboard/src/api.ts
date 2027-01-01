@@ -17,7 +17,8 @@ import type {
   MockStage,
 } from "../shared/types";
 import type { LiveInput, LiveTab } from "../shared/live";
-import type { DailyRow, Decision, InterestAppendResult, InterestRow, PipelineList, SubmissionRow } from "../shared/pipeline";
+import type { DailyRow, Decision, InterestAppendResult, InterestRow, MakeJob, PipelineList, SubmissionRow } from "../shared/pipeline";
+import type { FormMemory, FormSuggestResult, FormView } from "../shared/form";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body: Record<string, unknown> = {}) {
@@ -67,6 +68,16 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ url }),
     }),
+  form: (jd: string) => request<FormView>(`/api/applications/${encodeURIComponent(jd)}/apply/form`),
+  answerForm: (jd: string, key: string, answer: string[], remember: boolean) =>
+    request<FormView>(`/api/applications/${encodeURIComponent(jd)}/apply/form`, post({ key, answer, remember })),
+  suggestForm: (jd: string) => request<FormSuggestResult>(`/api/applications/${encodeURIComponent(jd)}/apply/form/suggest`, post({})),
+  startLetter: (jd: string) => request<{ runId: string; status: RunStatus }>(`/api/applications/${encodeURIComponent(jd)}/letter`, post({})),
+  makeCv: (url: string, tab: MakeJob["tab"]) => request<MakeJob>("/api/pipeline/make-cv", post({ url, tab })),
+  makeJobs: () => request<MakeJob[]>("/api/pipeline/make-cv"),
+  formMemory: () => request<FormMemory[]>("/api/form-memory"),
+  editMemory: (id: string, answer: string[]) => request<FormMemory[]>(`/api/form-memory/${encodeURIComponent(id)}`, post({ answer })),
+  forgetMemory: (id: string) => request<FormMemory[]>(`/api/form-memory/${encodeURIComponent(id)}`, { method: "DELETE" }),
   applyScreenshotUrl: (jd: string, name: string, v: number) =>
     `/api/applications/${encodeURIComponent(jd)}/apply/screenshot/${encodeURIComponent(name)}?v=${Math.round(v)}`,
   applyCoverLetterUrl: (jd: string) => `/api/applications/${encodeURIComponent(jd)}/apply/cover-letter`,
@@ -103,9 +114,9 @@ export const api = {
   streamUrl: (id: string) => `/api/claude/${id}/stream`,
   /** Board updates and "board-changed" after each run (SSE). */
   eventsUrl: "/api/claude/events",
-  pipelineDaily: () => request<PipelineList<DailyRow>>("/api/pipeline/daily"),
-  pipelineInterest: () => request<PipelineList<InterestRow>>("/api/pipeline/interest"),
-  pipelineSubmissions: () => request<PipelineList<SubmissionRow>>("/api/pipeline/submissions"),
+  pipelineDaily: (cached = false) => request<PipelineList<DailyRow>>(`/api/pipeline/daily${cached ? "?cached=1" : ""}`),
+  pipelineInterest: (cached = false) => request<PipelineList<InterestRow>>(`/api/pipeline/interest${cached ? "?cached=1" : ""}`),
+  pipelineSubmissions: (cached = false) => request<PipelineList<SubmissionRow>>(`/api/pipeline/submissions${cached ? "?cached=1" : ""}`),
   pipelineDecision: (url: string, decision: Decision) =>
     request<{ url: string; row: number }>("/api/pipeline/daily/decision", {
       method: "POST",

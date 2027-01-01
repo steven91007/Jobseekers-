@@ -100,9 +100,20 @@ export interface PipelineList<T> {
   rows: T[];
   /** The spreadsheet itself (from the config file; never the token). */
   sheetUrl: string | null;
+  /** The server's last list, older than the Sheet may be now; a fresh one is being read. */
+  stale?: boolean;
 }
 
 export interface InterestAppendResult {
   added: { url: string; row: number }[];
   skipped: { url: string; reason: "duplicate" | "no url" | string; tab?: string }[];
+}
+
+/** 產生履歷 on a job that has no application yet (POST /api/pipeline/make-cv). */
+export interface MakeJob {
+  url: string;
+  tab: "daily" | "interest";
+  state: "queued" | "running" | "done" | "failed";
+  at: string;
+  message: string;
 }

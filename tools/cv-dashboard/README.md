@@ -124,7 +124,25 @@ Germany — never invented) first, then Claude-written answers (please check), t
 `GET /api/applications/:jd/answers` returns them with `runId`/`runStatus`. The same skill answers questions
 pasted into a chat session.
 
-The Auto apply fill / Confirm & submit code below is still in the server but no longer shown in the UI.
+The 投遞狀態 panel with **確認並送出** and the **自動填表** button are shown again since 2027-01-01. The fill run no longer
+needs the job-apply plugin; without it, a missing cover letter is not written by the run (use 產生求職信).
+
+## 表單題目: answer the open form on the page (since 2027-01-01)
+
+When a filled form is open in the apply browser, the CV page lists its questions with their real options
+(`scripts/form-page.js`, read over CDP). A tap or a typed answer goes straight into the form and never submits it.
+
+- **記住我的答案** saves each answer to `cv/profile/form_memory.json` (gitignored, 0600). 我的回答 edits or deletes them.
+- **AI 填空白題** and the next fill run match new questions to saved answers by meaning (rules: `server/memory.ts`); in doubt
+  the question stays blank. AI answers are marked 請確認.
+- Not readable: forms in a frame of another site. Use 即時瀏覽器 there.
+
+**產生履歷和求職信** (每日職缺, 興趣職缺) runs `daily_pipeline.py --only cv --url …` for one job (`server/produce.ts`, log
+`data/make_cv.log`). **產生求職信** (投遞, CV page) runs the cover-letter skill for an application without its own letter.
+Tests: `test/form.test.ts`, `test/pipeline.test.ts`.
+
+**Speed.** The three Sheet lists are kept in the server's memory: the page shows the last one at once (`?cached=1`), then the
+fresh one (更新中…). An edit made on the page drops the kept lists; the live server reads them again in the background.
 
 ## Auto apply (fill, then a separate Confirm & submit)
 
@@ -301,3 +319,7 @@ scripts/  smoke.ts, shared_lock.py (cross-run lock for shared state)
   page, its four databases and the application pages under it. Denied tools now show as errors in the run log.
 - **No hot reload on /mnt/e**: WSL gets no file-change events from the Windows drive, so after editing
   `server/*.ts` restart `npm run dev` (Ctrl+C, then start again).
+
+## Pages (since 2027-01-01)
+
+`#/` 投遞進度 (stage tiles, search, country, sort; click a row for details) · `#/pipeline/daily` · `#/pipeline/interest` · `#/apps` CV list · `#/mock`. On a phone the menu is at the bottom.

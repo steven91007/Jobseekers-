@@ -154,11 +154,15 @@ export function conceptGroups(t: ConceptTables, terms: ConceptJdTerm[]): Concept
 
 /** Per JD: how many of its concepts are covered / SoT-supported / gap / do not claim (SQL only). */
 export function conceptCountsByJd(): Map<string, ConceptCounts> {
-  const rows = all<{ jd: string; term: string; concept_code: string | null; claim: string | null }>(
-    `SELECT kj.jd, kj.term, k.concept_code, c.claim
-       FROM keyword_jds kj
-       LEFT JOIN keywords k ON lower(k.term) = lower(kj.term)
-       LEFT JOIN concepts c ON c.code = k.concept_code`,
+  // Joined here, not in SQL: lower(k.term) = lower(kj.term) cannot use an index and compared every pair (6.5 s).
+  const byTerm = new Map<string, { concept_code: string | null; claim: string | null }[]>();
+  for (const k of all<{ t: string; concept_code: string | null; claim: string | null }>(
+    "SELECT lower(k.term) AS t, k.concept_code, c.claim FROM keywords k LEFT JOIN concepts c ON c.code = k.concept_code",
+  ))
+    push(byTerm, k.t, k);
+  const none = [{ concept_code: null, claim: null }];
+  const rows = all<{ jd: string; t: string }>("SELECT jd, lower(term) AS t FROM keyword_jds").flatMap((r) =>
+    (byTerm.get(r.t) ?? none).map((k) => ({ jd: r.jd, concept_code: k.concept_code, claim: k.claim })),
   );
   const seen = new Map<string, Map<string, string>>();
   const unresolved = new Map<string, number>();

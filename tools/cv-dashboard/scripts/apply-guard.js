@@ -2,13 +2,13 @@
 // Belt and braces for "never submit": a click on a final-action control (Submit / Send /
 // Bewerbung abschicken …) or a programmatic form.submit() first needs a native confirm() dialog.
 // The headless run is told never to accept dialogs (and has no dialog tool), so only a person
-// at the visible browser can let the submission through; clicking OK re-sends the click once.
+// at the visible browser can let the submission through.
 (() => {
   if (window.__applyGuard) return;
   window.__applyGuard = true;
   const FINAL = [
-    /^submit( (my )?application)?$/,
-    /^send( (my )?application)?$/,
+    /^submit( (my |your |the )?application)?$/,
+    /^send( (my |your |the )?application)?$/,
     /^(confirm|review) and submit$/,
     /^apply now$/,
     /^finish( application)?$/,
@@ -20,27 +20,31 @@
   ];
   const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
   const label = (el) => norm(el.innerText || el.value || el.getAttribute("aria-label") || "");
-  const isFinal = (el) => FINAL.some((re) => re.test(label(el)));
-  const ask = (what) =>
-    window.confirm(`Job-apply guard: "${what}" would submit this application.\n\nOK only if YOU (not the assistant) want to submit now.`);
+  // Any other submit button of a form with a file upload is final too ("Apply", "Apply for this job", an unknown
+  // language), except a clearly non-final step or upload button.
+  const STEP = /^(next|continue|back|previous|save|review|weiter|zurück|speichern|volgende|vorige|opslaan|upload|attach|add|remove|browse|choose|select)\b/;
+  const submitsUpload = (el) => (el.type === "submit" || el.type === "image") && !!el.form?.querySelector("input[type=file]") && !STEP.test(label(el));
+  const isFinal = (el) => FINAL.some((re) => re.test(label(el))) || submitsUpload(el);
+  // One human OK covers this page for a few minutes: sites such as Lever run a captcha after the click and then
+  // press a second, hidden submit button; stopping that one made the submit silently do nothing.
+  const OK_MS = 5 * 60 * 1000;
+  let okUntil = 0;
+  const approved = () => Date.now() < okUntil;
+  const ask = (what) => {
+    if (approved()) return true;
+    const ok = window.confirm(`Job-apply guard: "${what}" would submit this application.\n\nOK only if YOU (not the assistant) want to submit now.`);
+    if (ok) okUntil = Date.now() + OK_MS;
+    return ok;
+  };
 
-  let pass = null;
   document.addEventListener(
     "click",
     (ev) => {
       const el = ev.target instanceof Element ? ev.target.closest("button, input[type=submit], input[type=button], a, [role=button]") : null;
-      if (!el || !isFinal(el)) return;
-      if (pass === el) return;
+      // approved: let this same click through (a second el.click() inside a scripted click does nothing)
+      if (!el || !isFinal(el) || ask(label(el))) return;
       ev.preventDefault();
       ev.stopImmediatePropagation();
-      if (ask(label(el))) {
-        pass = el;
-        try {
-          el.click();
-        } finally {
-          pass = null;
-        }
-      }
     },
     true,
   );
@@ -57,7 +61,7 @@
     const orig = HTMLFormElement.prototype[name];
     if (typeof orig !== "function") continue;
     HTMLFormElement.prototype[name] = function (...args) {
-      if (pass === null && isApplicationForm(this) && !ask(`form.${name}()`)) return undefined;
+      if (isApplicationForm(this) && !ask(`form.${name}()`)) return undefined;
       return orig.apply(this, args);
     };
   }
@@ -66,7 +70,7 @@
     "submit",
     (ev) => {
       const by = ev.submitter;
-      if (pass !== null || !by || !isFinal(by)) return;
+      if (approved() || !by || !isFinal(by)) return;
       ev.preventDefault();
       ev.stopImmediatePropagation();
     },

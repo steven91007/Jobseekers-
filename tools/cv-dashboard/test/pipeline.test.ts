@@ -1,7 +1,7 @@
 // Pipeline page API against the fake Google Sheets REST server (tools/pipeline/fake_sheets): the dashboard
 // spawns the real push_to_sheet.py, which talks to the fake through the Sheets API.
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
@@ -56,6 +56,15 @@ const DAILY = [
   { company: "Early Co", title: "AI Engineer", url: "https://jobs.example.com/early-1", type: "automation", city: "Berlin",
     country: "德國", mode: "on-site", score: 9, reasons: ["hidden: before SHOW_SINCE"], date: "2026-09-30" },
 ];
+
+// stands in for daily_pipeline.py: writes its arguments, no CV is made
+const fakePipeline = path.join(dataDir, "fake_pipeline.py");
+writeFileSync(fakePipeline, `import json, sys, time
+open(${JSON.stringify(path.join(dataDir, "argv.jsonl"))}, "a").write(json.dumps(sys.argv[1:]) + "\\n")
+time.sleep(0.5)
+print("cv: 失敗 https://x Codex 沒有回應")
+`);
+process.env.CV_PIPELINE_PY = fakePipeline;
 
 process.env.PIPELINE_SHOW_SINCE = "2026-10-01"; // the sample rows are from 2026-10/11
 
@@ -215,6 +224,62 @@ describe("Pipeline API", { timeout: SLOW }, () => {
     const ok = await post("/api/pipeline/daily/decision", body, { ...JSON_HEADERS, origin: "https://desktop-1.tail546de3.ts.net" });
     expect(ok.status).toBe(200);
   });
+
+  it("?cached=1: the last list at once, marked stale; an edit here drops it; big answers are compressed", async () => {
+    await sheet("pipeline_append", { rows: DAILY });
+    const get = async (q = "") => (await (await fetch(`${base}/api/pipeline/daily${q}`)).json()) as any;
+    const fresh = await get();
+    expect(fresh.stale).toBeUndefined();
+    const url = "https://jobs.example.com/top-1";
+    await sheet("pipeline_update", { rows: [{ url, note: "changed in the Sheet" }] });
+    const t = performance.now();
+    const old = await get("?cached=1");
+    expect(performance.now() - t).toBeLessThan(200);
+    expect(old).toEqual({ ...fresh, stale: true });
+    const note = (l: any) => l.rows.find((r: any) => r.url === url).note;
+    expect(note(await get())).toBe("changed in the Sheet");
+    // a read that starts while an edit is being written waits for it
+    const edit = post("/api/pipeline/daily/note", { url, note: "changed here" });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(note(await get())).toBe("changed here");
+    expect((await edit).status).toBe(200);
+    const after = await get("?cached=1");
+    expect(note(after)).toBe("changed here");
+    const big = await fetch(`${base}/api/pipeline/daily`, { headers: { "accept-encoding": "gzip" } });
+    expect(JSON.parse(await big.text()).rows).toHaveLength(after.rows.length);
+  }, SLOW);
+
+  it("產生履歷: marks the row 是, runs the pipeline for that one job, one at a time, and reports the reason", async () => {
+    await sheet("pipeline_append", { rows: DAILY });
+    const [a, b] = ["https://jobs.example.com/agent-1", "https://jobs.example.com/top-1"];
+    expect((await post("/api/pipeline/make-cv", { url: a, tab: "daily" })).status).toBe(202);
+    expect((await post("/api/pipeline/make-cv", { url: a, tab: "daily" })).status).toBe(409);
+    expect((await post("/api/pipeline/make-cv", { url: b, tab: "daily" })).status).toBe(202);
+    expect((await post("/api/pipeline/make-cv", { url: "https://jobs.example.com/none" })).status).toBe(404);
+    expect((await post("/api/pipeline/make-cv", { url: "file:///etc/passwd" })).status).toBe(400);
+    let jobs: any[] = [];
+    for (let i = 0; i < 100; i++) {
+      jobs = await (await fetch(`${base}/api/pipeline/make-cv`)).json();
+      if (jobs.every((j) => j.state === "failed")) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    expect(jobs.map((j) => [j.url, j.state, j.message])).toEqual([[a, "failed", "Codex 沒有回應"], [b, "failed", "Codex 沒有回應"]]);
+    const argv = readFileSync(path.join(dataDir, "argv.jsonl"), "utf-8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(argv).toEqual([a, b].map((u) => ["--only", "cv", "--url", u, "--max-cv", "99"]));
+    const row = (await table("每日職缺")).find((r) => Object.values(r).some((v) => v.includes("agent-1") || v === "Agent Co"))!;
+    expect(row["決定"]).toBe("是");
+
+    // 興趣職缺: a failed job with a score goes back to 待產 CV; one without a score is read and scored first
+    const [c, d] = ["https://jobs.example.com/fail-scored", "https://jobs.example.com/fail-raw"];
+    for (const url of [c, d]) expect((await post("/api/pipeline/interest", { url })).status).toBe(200);
+    await sheet("interest_update", { rows: [{ url: c, state: "失敗", score: 7 }, { url: d, state: "失敗" }] });
+    for (const url of [c, d]) expect((await post("/api/pipeline/make-cv", { url, tab: "interest" })).status).toBe(202);
+    const rows = (await sheet("interest_list", { all: true })).rows as any[];
+    expect([c, d].map((u) => rows.find((x) => x.url === u).state || "")).toEqual(["待產 CV", ""]);
+    const lines = () => readFileSync(path.join(dataDir, "argv.jsonl"), "utf-8").trim().split("\n").map((l) => JSON.parse(l));
+    for (let i = 0; i < 100 && lines().length < 4; i++) await new Promise((r) => setTimeout(r, 200));
+    expect(lines().slice(2)).toEqual([["--only", "cv", "--url", c, "--max-cv", "99"], ["--only", "interest", "--only", "cv", "--url", d, "--max-cv", "99"]]);
+  }, SLOW);
 
   it("without AI_JOB_TRACKER_SHEET_CONFIG or PIPELINE_SHEET_LIVE=1 nothing reaches a Sheet", async () => {
     const saved = process.env.AI_JOB_TRACKER_SHEET_CONFIG;

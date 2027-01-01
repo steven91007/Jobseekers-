@@ -57,11 +57,21 @@ class SheetActions(unittest.TestCase):
         self.fake.call("pipeline_append", rows=rows)
         n = len(self.fake.table("每日職缺"))
         first = n - len(rows) + 2
-        self.assertEqual(self.fake.call("pipeline_hide_low", min=7)["hidden"], 3)
+        self.assertEqual(self.fake.call("pipeline_hide_low", min=7)["hidden"], 3)  # 2 分 + 是 still waits for its CV
         dump = self.fake.dump()
         self.assertEqual([r - first for r in dump["每日職缺"]["hidden"]], [1, 2, 6])
         self.assertIn("'每日職缺'!I2:I>=7", dump["每日職缺_依日期"]["formulas"][3][0])
         self.assertEqual(len(self.fake.table("每日職缺")), n)
+        self.fake.call("pipeline_update", rows=[{"url": "https://low.example/4", "state": "已產 CV"}])
+        self.assertEqual(self.fake.call("pipeline_hide_low", min=7)["hidden"], 4)  # its CV is made: hidden like the rest
+        base = len(self.fake.table("興趣職缺"))
+        self.fake.call("interest_append", rows=[{"url": f"https://int.example/{i}"} for i in range(4)])
+        self.fake.call("interest_update", rows=[{"url": "https://int.example/0", "score": 8, "state": "已產 CV"},
+                                                {"url": "https://int.example/1", "score": 6, "state": "已產 CV"},
+                                                {"url": "https://int.example/2", "score": 6, "state": "待產 CV"}])
+        self.fake.call("pipeline_hide_low", min=7)
+        hidden = self.fake.dump()["興趣職缺"]["hidden"]
+        self.assertEqual([r - base - 2 for r in hidden if r >= base + 2], [1])
         self.assertEqual(self.fake.call("pipeline_hide_low", min=7, since="2026-11-02")["shown"], 0)
         self.fake.call("pipeline_hide_low", min=0)
         self.assertEqual(self.fake.dump()["每日職缺"]["hidden"], [])

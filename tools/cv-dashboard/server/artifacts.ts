@@ -1,5 +1,5 @@
 // Readers for the per-application files written by the tailor-cv skill.
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { AtsSummary, LayoutSummary, ReviewSummary } from "../shared/types.js";
 
@@ -15,6 +15,11 @@ export function readJson<T = any>(file: string): T | null {
   } catch {
     return null;
   }
+}
+
+export function writeJson(file: string, data: unknown): void {
+  writeFileSync(`${file}.tmp`, JSON.stringify(data, null, 2));
+  renameSync(`${file}.tmp`, file);
 }
 
 export function mtime(file: string): number {

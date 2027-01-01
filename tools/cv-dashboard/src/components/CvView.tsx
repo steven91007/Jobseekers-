@@ -4,6 +4,8 @@ import { api } from "../api";
 import { Badge, BoldText, Highlight, Modal, layoutTone, scoreColor, statusTone, verdictTone } from "./ui";
 import { PickModal } from "./PickModal";
 import { FormAnswersButton } from "./FormAnswers";
+import { ApplyButton, ApplyStatusPanel, useApplyInfo } from "./ApplyBits";
+import { LetterButton } from "./MakeButtons";
 import { AlignModal, ClaimBadge, ConceptKeywordGroups, GapsPanel } from "./ConceptBits";
 import { BulletRefList, ItemNotionLink, NotionLink, VariantList, swapInstruction, variantInstruction } from "./LibraryBits";
 
@@ -45,6 +47,7 @@ function keywordLib(k: KeywordRow): TargetLibrary {
 
 export function CvView({ jd, reloadKey, changedLines, onAsk, onOpenRun }: Props) {
   const [data, setData] = useState<ApplicationDetail | null>(null);
+  const apply = useApplyInfo(jd, reloadKey);
   const [error, setError] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [term, setTerm] = useState<string | null>(null);
@@ -251,6 +254,16 @@ export function CvView({ jd, reloadKey, changedLines, onAsk, onOpenRun }: Props)
             <div className="faint mono" style={{ marginTop: 2, overflowWrap: "anywhere" }}>{row.dir}</div>
           </div>
           <div className="cv-actions">
+            <ApplyButton
+              jd={jd}
+              company={row.company}
+              info={apply.info}
+              onStarted={(runId) => {
+                apply.reload();
+                onOpenRun?.(jd, runId);
+              }}
+            />
+            {apply.info && !apply.info.coverLetter?.own && <LetterButton jd={jd} company={row.company} onStarted={(runId) => onOpenRun?.(jd, runId)} />}
             {data.pdfUrl && (
               <a className="btn" href={data.pdfUrl} target="_blank" rel="noreferrer">
                 Open PDF
@@ -315,6 +328,7 @@ export function CvView({ jd, reloadKey, changedLines, onAsk, onOpenRun }: Props)
             <Badge tone={verdictTone(review.verdict)}>{review.verdict ?? "no verdict"}</Badge>
           </div>
         </div>
+        <ApplyStatusPanel key={jd} jd={jd} info={apply.info} error={apply.error} onChanged={apply.reload} />
       </div>
 
       <div className="panes">

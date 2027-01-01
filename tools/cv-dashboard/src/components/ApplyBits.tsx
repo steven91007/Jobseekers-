@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ApplyField, ApplyInfo, RunStatus } from "../../shared/types";
 import { api } from "../api";
+import { FormPanel, blankRequired as formBlanks, unchecked, useForm } from "./FormPanel";
 import { LiveBrowser } from "./LiveBrowser";
 import { Badge, Modal } from "./ui";
 
@@ -64,14 +65,15 @@ export function ApplyButton({ jd, company, info, onStarted }: { jd: string; comp
           setErr(null);
           setOpen(true);
         }}
-        disabled={!info || live || !info.pluginRoot || info.submitting}
-        title={!info?.pluginRoot ? "未安裝 job-apply 外掛" : live ? "Auto apply 正在執行" : "自動填寫應徵表單;送出前會停下"}
+        className="btn-primary"
+        disabled={!info || live || info.submitting || !info.cvPdf}
+        title={info && !info.cvPdf ? "這份申請沒有履歷 PDF" : "打開應徵表單並填好;絕不送出"}
       >
-        {live ? "填表中…" : "Auto apply(自動填表)"}
+        {live ? "填表中…" : info?.status && !submitted ? "重新自動填表" : "自動填表"}
       </button>
       {open && info && (
         <Modal
-          title={`Auto apply(自動填表)· ${company}`}
+          title={`自動填表 · ${company}`}
           onClose={() => setOpen(false)}
           closeLabel="關閉"
           actions={
@@ -86,8 +88,8 @@ export function ApplyButton({ jd, company, info, onStarted }: { jd: string; comp
             </p>
           )}
           <p>
-            Claude 會在你電腦上的投遞瀏覽器打開這個職缺,用你的 CV 填表。它<b>停在確認頁,絕不送出</b>。薪資、簽證、同意條款等自訂問題會留白。
-            完成後你在這裡檢查截圖與欄位,再自己按<b>確認並送出</b>。
+            Claude 會在你電腦上的投遞瀏覽器打開這個職缺,用你的履歷和以前的回答填表,約 2 分鐘。它<b>絕不送出</b>。
+            沒看過的題目會留給你,你在這個網頁直接選,再自己按<b>確認並送出</b>。
           </p>
           <label className="muted" style={{ display: "block", marginTop: 10 }}>
             職缺/申請表連結{info.urlSource ? <span className="faint">(來自 {info.urlSource})</span> : null}
@@ -100,16 +102,17 @@ export function ApplyButton({ jd, company, info, onStarted }: { jd: string; comp
             placeholder="https://…(最好是公司自己的申請表)"
           />
           <ul className="muted" style={{ marginTop: 10, paddingLeft: 18 }}>
-            <li>CV:{base(info.cvPdf) ?? <b>缺少</b>}</li>
+            <li>履歷:{base(info.cvPdf) ?? <b>缺少</b>}</li>
             <li>
-              Cover letter:{" "}
+              求職信:{" "}
               {info.coverLetter?.available ? (
                 <a href={api.applyCoverLetterUrl(jd)} target="_blank" rel="noreferrer">
                   {info.coverLetter.pdf}
                 </a>
               ) : (
-                "還沒有。Claude 會先用 cover-letter skill 寫一封(需要幾分鐘)"
+                "還沒有,表單上的求職信欄位會留白。要附的話,先關掉這裡按「產生求職信」"
               )}
+              {info.coverLetter?.available && info.coverLetter.own === false && <b> 注意:這是同公司另一個職缺的信</b>}
             </li>
             <li>遇到登入、CAPTCHA 或 MFA 會停下;這些要你在電腦前完成。</li>
           </ul>
@@ -142,7 +145,7 @@ const STATE_LABEL: Record<string, string> = {
   failed: "填表失敗",
   submit_failed: "送出失敗",
 };
-const SOURCE_LABEL: Record<string, string> = { profile: "個人資料", answers: "既有回答", generated: "Claude 撰寫", inferred: "推斷", blank: "空白" };
+const SOURCE_LABEL: Record<string, string> = { profile: "個人資料", answers: "既有回答", generated: "Claude 撰寫", inferred: "推斷", blank: "空白", you: "你的答案", ai: "AI 判斷" };
 const RUN_LABEL: Record<string, string> = { queued: "排隊中", running: "執行中" };
 const SOURCE_TONE: Record<ApplyField["source"], string> = {
   profile: "badge-neutral",
@@ -150,6 +153,8 @@ const SOURCE_TONE: Record<ApplyField["source"], string> = {
   generated: "badge-warn",
   inferred: "badge-warn",
   blank: "badge-bad",
+  you: "badge-ok",
+  ai: "badge-warn",
 };
 
 export function ApplyStatusPanel({ jd, info, error, onChanged }: { jd: string; info: Info | null; error: string | null; onChanged: () => void }) {
@@ -159,6 +164,9 @@ export function ApplyStatusPanel({ jd, info, error, onChanged }: { jd: string; i
   const [err, setErr] = useState<string | null>(null);
   /** label → edited value (only rows the candidate changed). */
   const [edits, setEdits] = useState<Record<string, string>>({});
+  const st = info?.status;
+  const running = info?.runStatus === "running" || info?.runStatus === "queued";
+  const form = useForm(jd, Boolean(st) && !running && !info?.submitting && st?.state !== "submitted" && st?.state !== "submitting");
   if (error) return <div className="faint">Apply status: {error}</div>;
   if (!info) return null;
   const s = info.status;
@@ -179,8 +187,9 @@ export function ApplyStatusPanel({ jd, info, error, onChanged }: { jd: string; i
     );
   const shotUrl = (name: string, mtime: number) => api.applyScreenshotUrl(jd, name, mtime);
   const fields = info.fields ?? [];
-  const blankRequired = fields.filter((f) => f.source === "blank" && f.required).length;
-  const toConfirm = fields.filter((f) => f.source === "generated" || f.source === "inferred");
+  const open = form.view?.open ? form.view : null; // the real form, when its tab is open
+  const blankRequired = open ? formBlanks(open) : fields.filter((f) => f.source === "blank" && f.required).length;
+  const nConfirm = open ? unchecked(open) : fields.filter((f) => f.source === "generated" || f.source === "inferred" || f.source === "ai").length;
   const editable = s?.state === "filled_awaiting_confirm";
   const nEdited = fields.filter((f) => f.label in edits && edits[f.label] !== f.value).length;
 
@@ -210,8 +219,7 @@ export function ApplyStatusPanel({ jd, info, error, onChanged }: { jd: string; i
         {s && !live && (
           <span className="muted" style={{ fontSize: 12 }}>
             {s.formType ? `${s.formType} · ` : ""}
-            {s.pendingCount != null ? `${s.pendingCount} 個空白` : ""}
-            {blankRequired ? `(${blankRequired} 個必填)` : ""}
+            {blankRequired ? `${blankRequired} 個必填還空白` : ""}
             {s.finishedAt ? ` · ${new Date(s.submittedAt ?? s.finishedAt).toLocaleString()}` : ""}
           </span>
         )}
@@ -283,7 +291,9 @@ export function ApplyStatusPanel({ jd, info, error, onChanged }: { jd: string; i
         </div>
       )}
 
-      {fields.length > 0 && (
+      {s && !live && s.state !== "submitted" && s.state !== "submitting" && <FormPanel jd={jd} form={form} />}
+
+      {fields.length > 0 && !open && (
         <div style={{ overflowX: "auto", marginTop: 6 }}>
           <table className="apply-fields" style={{ width: "100%", fontSize: 12, borderCollapse: "collapse" }}>
             <thead>
@@ -372,12 +382,12 @@ export function ApplyStatusPanel({ jd, info, error, onChanged }: { jd: string; i
           </p>
           {blankRequired > 0 && (
             <p className="badge-bad" style={{ padding: 6 }}>
-              還有 {blankRequired} 個必填欄位是空白,網站很可能會拒收。請先在電腦前填好。
+              還有 {blankRequired} 個必填欄位是空白,網站很可能會拒收。請先回答「要你回答」的題目。
             </p>
           )}
-          {toConfirm.length > 0 && (
+          {nConfirm > 0 && (
             <p className="badge-warn" style={{ padding: 6 }}>
-              有 {toConfirm.length} 個值是 Claude 產生或推斷的,請檢查黃色的列。
+              有 {nConfirm} 個答案是 AI 寫的或判斷的,請先看過黃色的題目。
               {nEdited > 0 ? `你修改的 ${nEdited} 個值會在送出前寫進表單。` : ""}
             </p>
           )}

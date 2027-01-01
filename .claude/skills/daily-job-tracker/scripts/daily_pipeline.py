@@ -27,7 +27,7 @@ Idempotent: data/pipeline/runs/<date>.json records each step and each job's sub-
 a rerun resumes where it stopped and never duplicates; the Sheet dedupes by URL as well. Never submits an
 application. Logs: data/pipeline/logs/.
 
-Env: PIPELINE_CAREERS=0 (careers pages off) · PIPELINE_INDEED=0 (Indeed connector off; `daily` = every day instead of weekly) · PIPELINE_MAX_CV=5 · PIPELINE_AUTO_CV_SCORE=7 (0 = off) · PIPELINE_AUTO_CV_DAYS=7 · PIPELINE_SHOW_SCORE=7 (lower 每日職缺 rows are hidden; 0 = show all) · PIPELINE_SHOW_SINCE=2026-12-01 (older ones too; 0 = show all) · PIPELINE_MAX_ATTEMPTS=2 · PIPELINE_HOURS=48 · PIPELINE_CV_TIMEOUT=5400 (s) ·
+Env: PIPELINE_CAREERS=0 (careers pages off) · PIPELINE_INDEED=0 (Indeed connector off; `daily` = every day instead of weekly) · PIPELINE_MAX_CV=5 · PIPELINE_AUTO_CV_SCORE=7 (決定 becomes 是 from this score; 0 = off) · PIPELINE_AUTO_CV_DAYS=7 · PIPELINE_SHOW_SCORE=7 (lower 每日職缺 / 興趣職缺 rows are hidden; 0 = show all) · PIPELINE_SHOW_SINCE=2026-12-01 (older ones too; 0 = show all) · PIPELINE_MAX_ATTEMPTS=2 · PIPELINE_HOURS=48 · PIPELINE_CV_TIMEOUT=5400 (s) ·
 PIPELINE_DATA=<repo>/data/pipeline · PIPELINE_BROWSER_JD=0 (no Chrome fallback) · PIPELINE_MODEL=opus · CLAUDE_BIN=claude · CODEX_BIN=codex · AI_JOB_TRACKER_SHEET_CONFIG.
 """
 import argparse
@@ -693,6 +693,24 @@ def auto_rows(rows, day):
             and r["score"] >= least and str(r.get("date") or "") >= since]
 
 
+def accept_good(ctx):
+    """決定 = 是 on undecided rows the candidate would apply to (their rule 2027-01-01: 7 or more, PIPELINE_AUTO_CV_SCORE).
+    否 is never changed; 略過/失敗 rows (closed, German needed, no CV) and rows before show_since() are left alone."""
+    least = env_int("PIPELINE_AUTO_CV_SCORE", 7)
+    if least <= 0:
+        return 0
+    rows = [r for r in ctx.sheet.read("pipeline_list").get("undecided", [])
+            if r.get("url") and isinstance(r.get("score"), (int, float)) and r["score"] >= least
+            and r.get("state") not in ("略過", "失敗") and str(r.get("date") or "") >= show_since()]
+    if rows:
+        ctx.sheet.update("pipeline_update", rows=[{"url": r["url"], "decision": "是"} for r in rows])
+        for r in rows:
+            ctx.ledger.job(score_jobs.url_key(r["url"]))["auto_yes"] = True  # the summary says it was the rule
+        ctx.ledger.save()
+        ctx.log(f"sheet: {len(rows)} 筆 {least} 分以上的職缺,決定改成「是」")
+    return len(rows)
+
+
 def build_queue(ctx):
     # highest score first (stable: equal scores keep Sheet order), so a --max-cv cap takes the best fits
     interest = sorted(ctx.sheet.read("interest_list").get("pending_cv", []), key=lambda r: -(r.get("score") or 0))
@@ -753,6 +771,7 @@ def step_cv(ctx):
     max_attempts = env_int("PIPELINE_MAX_ATTEMPTS", 2)
     st = ctx.ledger.step("cv")
     st.setdefault("produced", [])
+    accept_good(ctx)
     queue = build_queue(ctx)
     started = sum(1 for j in ctx.ledger.d["jobs"].values() if j.get("cv_started_today"))
     workers = max(1, ctx.parallel if getattr(ctx, "parallel", None) else env_int("PIPELINE_PARALLEL", 1))
@@ -894,7 +913,7 @@ def step_cv(ctx):
         rec["done"] = True
         rec["application_notion"] = notion_url
         st["produced"].append({"url": job["url"], "company": company, "title": title, "ats": cv.get("ats"),
-                               "auto_score": job.get("score") if job.get("_auto") else None,
+                               "auto_score": job.get("score") if job.get("_auto") or rec.get("auto_yes") else None,
                                "app_dir": cv.get("app_dir"), "notion": notion_url, "cv_drive": drive.get("cv"),
                                "cv_zh_drive": drive.get("cv_zh"),
                                "referrals": [p["name"] for p in people],
@@ -1003,13 +1022,15 @@ def show_since():
 def hide_low(ctx):
     try:
         got = ctx.sheet.update("pipeline_hide_low", min=show_score(), since=show_since())
-        ctx.log(f"sheet: 隱藏 {got.get('hidden', 0)} 筆每日職缺(低於 {show_score()} 分,或早於 {show_since() or '—'})")
+        ctx.log(f"sheet: 隱藏 {got.get('hidden', 0)} 筆每日職缺(低於 {show_score()} 分,或早於 {show_since() or '—'})"
+                f"、{got.get('interest_hidden', 0)} 筆興趣職缺(低於 {show_score()} 分)")
     except Exception as e:  # display only: never blocks a step
         ctx.log(f"sheet: 隱藏低分列失敗: {e}")
 
 
 def step_notion(ctx, label="notion"):
     """Sheet → Notion mirror of 每日職缺 / 興趣職缺 (new rows + rows whose 決定/處理狀態/… changed)."""
+    accept_good(ctx)
     hide_low(ctx)
     moved = ctx.sheet.update("submissions_relink").get("changed", [])  # before the mirror, so Notion gets the right rows
     if moved:

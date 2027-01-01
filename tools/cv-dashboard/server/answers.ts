@@ -7,6 +7,7 @@ import type { FormAnswer, FormAnswersInfo } from "../shared/types.js";
 import type { AppRec } from "./db.js";
 import { REPO_ROOT } from "./config.js";
 import { readJson, readText } from "./artifacts.js";
+import { MEMORY_FILE, MEMORY_RULES } from "./memory.js";
 
 export const ANSWERS_TIMEOUT_MS = 10 * 60 * 1000;
 export const MAX_QUESTIONS_CHARS = 20000;
@@ -48,6 +49,8 @@ Unattended CV-dashboard run (no human can answer mid-run; the candidate reads th
 Read ${SKILL_MD} and follow it.
 - Job: ${rec.company} · ${rec.title}. $D = ${dir} (use this dir; do not search for another).
 - Questions: ${questionsFile(dir)} (Read it).
+- Answers the candidate gave on earlier forms: ${MEMORY_FILE} (may not exist; Read it first). Use one as kind "standing" when it fits. Rules:
+${MEMORY_RULES}
 - Write ${answersFile(dir)} and ${path.join(dir, "08_form_answers.md")} exactly as the skill says. Write nothing else anywhere.
 - Never open a browser or a form. Finish with one line: how many answers, how many need the candidate.`;
 }

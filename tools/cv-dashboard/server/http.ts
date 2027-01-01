@@ -1,4 +1,5 @@
 // node:http routes for /api/*, plus the built frontend in production.
+import { createGzip, gzip } from "node:zlib";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
@@ -25,9 +26,12 @@ import {
 } from "./apply.js";
 import { ANSWERS_TIMEOUT_MS, answersArgv, answersInfo, answersPrompt, saveQuestions, validQuestions } from "./answers.js";
 import { alignFor, gapsFor, sotLeadsFor, invalidateConceptCache } from "./concepts.js";
+import { FormError, answerField, formView, suggest } from "./form.js";
+import { editMemory, forget, listMemory } from "./memory.js";
+import { letterRun, makeCv, makeJobs } from "./produce.js";
 import { LiveError, liveDialog, liveInput, liveStream, liveTabs } from "./live.js";
 import { MockError, answerMock, finishMock, mockApps, reportMock, retryMock, sessionView, skipMock, startMock, validId } from "./mock.js";
-import { PipelineError, addInterest, dailyList, interestList, referralSent, setDecision, setNote, submissionsList } from "./pipeline.js";
+import { list, PipelineError, addInterest, referralSent, setDecision, setNote, } from "./pipeline.js";
 
 const TARGET_KINDS: TargetKind[] = [
   "name", "headline", "contact", "section", "summary", "skill_row", "role",
@@ -50,10 +54,20 @@ class HttpError extends Error {
   }
 }
 
+const gzipOk = (req: IncomingMessage) => /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""));
+
 function json(res: ServerResponse, status: number, body: unknown): void {
   const data = JSON.stringify(body);
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-  res.end(data);
+  const head = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+  if (data.length < 2000 || !gzipOk(res.req)) {
+    res.writeHead(status, head);
+    res.end(data);
+    return;
+  }
+  gzip(data, { level: 5 }, (err, buf) => {
+    res.writeHead(status, err ? head : { ...head, "content-encoding": "gzip", vary: "accept-encoding" });
+    res.end(err ? data : buf);
+  });
 }
 
 function sse(res: ServerResponse): void {
@@ -143,8 +157,15 @@ function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string
   if (!file.startsWith(DIST_DIR)) return false;
   if (!existsSync(file) || statSync(file).isDirectory()) file = path.join(DIST_DIR, "index.html");
   if (!existsSync(file)) return false;
-  res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream" });
+  const zip = /\.(js|css|html|svg)$/.test(file) && gzipOk(req);
+  res.writeHead(200, {
+    "content-type": MIME[path.extname(file)] ?? "application/octet-stream",
+    // file names under assets/ change with their content
+    "cache-control": path.dirname(file) === path.join(DIST_DIR, "assets") ? "public, max-age=31536000, immutable" : "no-cache",
+    ...(zip ? { "content-encoding": "gzip", vary: "accept-encoding" } : {}),
+  });
   if (req.method === "HEAD") res.end();
+  else if (zip) createReadStream(file).pipe(createGzip()).pipe(res);
   else createReadStream(file).pipe(res);
   return true;
 }
@@ -182,13 +203,14 @@ export function createApp(runner = new ClaudeRunner()) {
     if (parts[1] === "pipeline") {
       try {
         if (parts.length === 3 && method === "GET") {
-          if (parts[2] === "daily") return json(res, 200, await dailyList());
-          if (parts[2] === "interest") return json(res, 200, await interestList());
-          if (parts[2] === "submissions") return json(res, 200, await submissionsList());
+          const name = parts[2];
+          if (name === "daily" || name === "interest" || name === "submissions") return json(res, 200, await list(name, url.searchParams.get("cached") === "1"));
+          if (parts[2] === "make-cv") return json(res, 200, makeJobs());
         }
         if (method === "POST") {
           if (parts[2] === "daily" && parts[3] === "decision" && parts.length === 4) return json(res, 200, await setDecision(await readBody(req)));
           if (parts[2] === "daily" && parts[3] === "note" && parts.length === 4) return json(res, 200, await setNote(await readBody(req)));
+          if (parts[2] === "make-cv" && parts.length === 3) return json(res, 202, await makeCv(await readBody(req)));
           if (parts[2] === "interest" && parts.length === 3) return json(res, 200, await addInterest(await readBody(req)));
           if (parts[2] === "referral-sent" && parts.length === 3) return json(res, 200, await referralSent(await readBody(req)));
         }
@@ -218,6 +240,23 @@ export function createApp(runner = new ClaudeRunner()) {
       } catch (e) {
         if (e instanceof MockError) throw new HttpError(e.status, e.message);
         throw e;
+      }
+      throw new HttpError(404, "Not found");
+    }
+
+    // /api/form-memory — 我的回答: answers kept from earlier forms (private: same host rule as the live browser)
+    if (parts[1] === "form-memory") {
+      guardLive(req);
+      if (parts.length === 2 && method === "GET") return json(res, 200, listMemory());
+      if (parts.length === 3 && method === "DELETE") {
+        if (!forget(parts[2])) throw new HttpError(404, "找不到這個回答");
+        return json(res, 200, listMemory());
+      }
+      if (parts.length === 3 && method === "POST") {
+        const a = ((await readBody(req)) as { answer?: unknown }).answer;
+        if (!Array.isArray(a) || !a.length || a.some((x) => typeof x !== "string" || !x.trim() || x.length > 6000)) throw new HttpError(400, "答案不能是空的");
+        if (!editMemory(parts[2], a.map((x: string) => x.trim()))) throw new HttpError(404, "找不到這個回答");
+        return json(res, 200, listMemory());
       }
       throw new HttpError(404, "Not found");
     }
@@ -266,8 +305,33 @@ export function createApp(runner = new ClaudeRunner()) {
           return json(res, 202, { runId: run.id, position: runner.position(run.id) ?? 0, status: run.status });
         }
       }
+      if (parts[3] === "letter" && parts.length === 4 && method === "POST") {
+        const busy = runner.list().find((r) => r.jd === rec.jd && r.mode === "letter" && (r.status === "running" || r.status === "queued"));
+        if (busy) throw new HttpError(409, "這份申請的求職信已在產生中", { runId: busy.id });
+        const run = runner.start({
+          jd: rec.jd,
+          appDir: appDir(rec),
+          target: { kind: "other", text: "求職信 (cover-letter)" },
+          instruction: `產生求職信:${rec.company} · ${rec.title}`,
+          custom: letterRun(rec),
+        });
+        return json(res, 202, { runId: run.id, position: runner.position(run.id) ?? 0, status: run.status });
+      }
       if (parts[3] === "apply") {
         const dir = appDir(rec);
+        // the questions of the open form, with their options: read, answer one, let the AI fill the blanks
+        if (parts[4] === "form") {
+          guardLive(req);
+          try {
+            if (parts.length === 5 && method === "GET") return json(res, 200, await formView(rec));
+            if (parts.length === 5 && method === "POST") return json(res, 200, await answerField(rec, (await readBody(req)) as Record<string, unknown>));
+            if (parts.length === 6 && parts[5] === "suggest" && method === "POST") return json(res, 200, await suggest(rec, dir));
+          } catch (e) {
+            if (e instanceof FormError || e instanceof MockError) throw new HttpError(e.status, e.message);
+            throw e;
+          }
+          throw new HttpError(404, "Not found");
+        }
         if (parts.length === 4 && method === "GET") {
           const busy = runner.list().find((r) => r.jd === rec.jd && r.mode === "apply" && (r.status === "running" || r.status === "queued"));
           return json(res, 200, { ...applyInfo(rec, dir), runId: busy?.id ?? null, runStatus: busy?.status ?? null });

@@ -19,8 +19,18 @@ function parseHash(): Route {
   const p = /^#\/pipeline(?:\/(daily|interest|submissions))?\/?$/.exec(window.location.hash);
   if (p) return { name: "pipeline", tab: (p[1] as PipelineTab | undefined) ?? "daily" };
   const m = /^#\/app\/([^/?#]+)/.exec(window.location.hash);
-  return m ? { name: "app", jd: decodeURIComponent(m[1]) } : { name: "home" };
+  if (m) return { name: "app", jd: decodeURIComponent(m[1]) };
+  // the plain address opens the submissions; the CV list is #/apps
+  return /^#\/apps\/?$/.test(window.location.hash) ? { name: "home" } : { name: "pipeline", tab: "submissions" };
 }
+
+const NAV: { href: string; label: string; on: (r: Route) => boolean }[] = [
+  { href: "#/", label: "投遞", on: (r) => r.name === "pipeline" && r.tab === "submissions" },
+  { href: "#/pipeline/daily", label: "每日職缺", on: (r) => r.name === "pipeline" && r.tab === "daily" },
+  { href: "#/pipeline/interest", label: "興趣職缺", on: (r) => r.name === "pipeline" && r.tab === "interest" },
+  { href: "#/apps", label: "履歷", on: (r) => r.name === "home" || r.name === "app" },
+  { href: "#/mock", label: "模擬面試", on: (r) => r.name === "mock" },
+];
 
 type Theme = "system" | "light" | "dark";
 
@@ -95,22 +105,17 @@ export function App() {
     <>
       <header className="topbar">
         <a className="brand" href="#/">
-          <span className="brand-mark" aria-hidden /> <span className="brand-name">CV dashboard</span>
+          <span className="brand-mark" aria-hidden /> <span className="brand-name">求職進度</span>
         </a>
-        <nav className="top-nav" aria-label="Pages">
-          <a href="#/" aria-current={route.name === "home" ? "page" : undefined}>
-            Applications
-          </a>
-          <a href="#/pipeline" aria-current={route.name === "pipeline" ? "page" : undefined}>
-            Pipeline
-          </a>
-          <a href="#/mock" aria-current={route.name === "mock" ? "page" : undefined}>
-            模擬面試
-          </a>
+        <nav className="top-nav" aria-label="主選單">
+          {NAV.map((n) => (
+            <a key={n.href} href={n.href} aria-current={n.on(route) ? "page" : undefined}>
+              {n.label}
+            </a>
+          ))}
         </nav>
         {appTitle && (
-          <nav className="crumbs" aria-label="Breadcrumb">
-            <a href="#/">Applications</a>
+          <nav className="crumbs" aria-label="目前位置">
             <span aria-hidden>/</span>
             <span>{appTitle}</span>
           </nav>
@@ -118,15 +123,15 @@ export function App() {
         <span className="spacer" />
         {board && board.running + board.queued > 0 && (
           <button className="btn-ghost run-pill" onClick={openHistory}>
-            <span className="dot pulse" aria-hidden /> {board.running} running
-            {board.queued > 0 && ` · ${board.queued} queued`}
+            <span className="dot pulse" aria-hidden /> 執行中 {board.running}
+            {board.queued > 0 && ` · 排隊 ${board.queued}`}
           </button>
         )}
         <button className="btn-sm" onClick={openHistory}>
-          Claude runs
+          執行紀錄
         </button>
-        <button className="btn-sm btn-ghost" onClick={cycleTheme} title="Theme: system → light → dark" aria-label={`Theme: ${theme}`}>
-          {theme === "system" ? "◐ Auto" : theme === "light" ? "☀ Light" : "☾ Dark"}
+        <button className="btn-sm btn-ghost" onClick={cycleTheme} title="切換外觀:自動 → 淺色 → 深色" aria-label={`外觀:${theme}`}>
+          {theme === "system" ? "◐ 自動" : theme === "light" ? "☀ 淺色" : "☾ 深色"}
         </button>
       </header>
       <main>

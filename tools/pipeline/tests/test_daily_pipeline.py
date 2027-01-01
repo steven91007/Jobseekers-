@@ -273,7 +273,7 @@ class Pipeline(unittest.TestCase):
                                                 {"url": "https://jobs.example.com/No", "score": 9, "decision": "否"}])
         p = self.run_("--only", "cv", "--only", "summary", env={"PIPELINE_AUTO_CV_SCORE": "7"})
         st = {r["公司"]: (r["決定"], r["處理狀態"]) for r in self.fake.table("每日職缺")}
-        self.assertEqual(st, {"Seven": ("未確認", "已產 CV"), "Six": ("未確認", "待決定"), "No": ("否", "待決定")})
+        self.assertEqual(st, {"Seven": ("是", "已產 CV"), "Six": ("未確認", "待決定"), "No": ("否", "待決定")})
         self.assertEqual([r["公司"] for r in self.fake.table("投遞表單")], ["Seven"])
         self.assertIn("評分 7,自動產生", p.stdout)
 
