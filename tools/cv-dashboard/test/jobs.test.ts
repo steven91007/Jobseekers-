@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { countryOf as where, urlKey as key } from "../shared/jobs";
 import { describe, expect, it } from "vitest";
 import { countryOf, mergeJobs, urlKey } from "../shared/jobs";
 import type { DailyRow, InterestRow, PhdRow, SubmissionRow } from "../shared/pipeline";
@@ -102,5 +103,17 @@ describe("phd_rows.py", () => {
     const out = JSON.parse(execFileSync("python3", ["-I", path.resolve(__dirname, "../scripts/phd_rows.py"), path.join(dir, "r")], { encoding: "utf-8" }));
     rmSync(dir, { recursive: true });
     expect(out).toEqual({ date: "2026-12-29", rows: [{ fit: "中", country: "德國", title: "one again", deadline: "2027-02-01", url: "https://u.example/1", seen: "2026-12-29" }] });
+  });
+});
+
+describe("addresses and places as they are written", () => {
+  it("one LinkedIn job under three addresses; other jobs stay apart", () => {
+    const li = ["https://www.linkedin.com/jobs/view/123456", "https://de.linkedin.com/jobs/view/ai-engineer-at-x-123456?trk=a", "https://www.linkedin.com/jobs/search/?currentJobId=123456"];
+    expect(new Set(li.map(key))).toEqual(new Set(["li:123456"]));
+    expect(key("https://x.example/jobs?id=101")).not.toBe(key("https://x.example/jobs?id=102"));
+  });
+  it("cities and codes of the older rows", () => {
+    for (const c of ["Berlin", "柏林 ·", "Germany (hybrid)", "德國remote", "明興"]) expect(where({ country: c })).toBe("德國");
+    expect(["NL Utrecht", "Amsterdam", "都柏林", "in-office", "越南"].map((country) => where({ country }))).toEqual(["荷蘭", "荷蘭", "愛爾蘭", "", "越南"]);
   });
 });

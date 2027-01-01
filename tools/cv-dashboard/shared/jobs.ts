@@ -31,19 +31,35 @@ const TAIWAN = /taiwan|taipei|hsinchu|taichung|tainan|kaohsiung|taoyuan|台灣|�
 const TAIWAN_SITE = /^https?:\/\/(?:[\w-]+\.)*(?:104\.com\.tw|1111\.com\.tw|cake\.me|cakeresume\.com|yourator\.co)\//i;
 const PHD = /\bph\.?\s?-?d\b|(?<!post)(?<!post-)\bdoctoral\b|doktorand|promotionsstelle|promovend|博士(?!後)/i;
 
+export const isPhd = (title: string) => PHD.test(title);
 export const countryZh = (c: string | undefined): string => COUNTRY_ZH[(c ?? "").trim().toLowerCase()] ?? (c ?? "").trim();
+
+/** Places as people write them in the older rows: a city, a code, "Germany (hybrid)". */
+const PLACES: [string, RegExp][] = [
+  ["德國", /german|deutsch|德國|berlin|(?<!都)柏林|m(?:unich|ünchen)|慕尼黑|明興|hamburg|漢堡|dresden|darmstadt|frankfurt|法蘭克福|köln|cologne|科隆|stuttgart|baden|nordrhein|北萊茵|hess|赫森|leipzig|bonn|d[üu]sseldorf|karlsruhe|heidelberg|n[üu]rnberg|aachen|亞琛|hannover|bayern|巴伐利亞/i],
+  ["荷蘭", /\bNL\b|netherlands|荷蘭|amsterdam|阿姆斯特丹|utrecht|rotterdam|鹿特丹|eindhoven|hague|海牙|delft|leiden|hilversum|groningen/i],
+  ["英國", /\bUK\b|united kingdom|england|英國|london|倫敦|manchester|cambridge/i],
+  ["愛爾蘭", /ireland|愛爾蘭|dublin|都柏林/i],
+  ["澳洲", /australia|澳洲|sydney|melbourne|雪梨|墨爾本/i],
+  ["捷克", /czech|捷克|prague|布拉格/i],
+];
+const placeIn = (text: string) => PLACES.find(([, re]) => re.test(text))?.[0] ?? "";
 
 /** 台灣 or another country in Chinese; "" when nothing says where the job is. */
 export function countryOf(r: { country?: string; city?: string; url?: string; app_dir?: string }): string {
   const c = countryZh(r.country);
-  if (c && c.toLowerCase() !== "remote") return c;
+  if (TAIWAN.test(c)) return "台灣";
+  if (placeIn(c)) return placeIn(c);
+  if (c && !/remote|遠端|office|hybrid|on-?site/i.test(c)) return c;
   if (TAIWAN.test(r.city ?? "") || /\/Taiwan\//.test(r.app_dir ?? "") || TAIWAN_SITE.test(r.url ?? "")) return "台灣";
-  return "";
+  return placeIn(r.city ?? "");
 }
 
 /** The same posting under two addresses: tracking parameters, www, a final slash. */
 export function urlKey(url: string): string {
   try {
+    const li = /linkedin\.com\/jobs\/view\/(?:[^/?#]*-)?(\d+)/.exec(url) ?? /linkedin\.com\/jobs\/.*[?&]currentJobId=(\d+)/.exec(url);
+    if (li) return `li:${li[1]}`;
     const u = new URL(url);
     for (const k of [...u.searchParams.keys()]) if (/^(utm_\w+|gh_src|src|source|ref|refid|trk|trackingid|jobsource|lipi|fbclid|gclid)$/i.test(k)) u.searchParams.delete(k);
     u.searchParams.sort();
@@ -56,7 +72,7 @@ export function urlKey(url: string): string {
 
 export function stageOf(status: string): Stage {
   if (!status || /準備中/.test(status)) return "prep";
-  if (/拒絕|不考慮/.test(status)) return "closed";
+  if (/拒絕|不考慮|已關閉/.test(status)) return "closed";
   return /履歷送出/.test(status) ? "sent" : "active";
 }
 
@@ -79,7 +95,7 @@ function leadStage(state: string, decision = ""): Pick<Job, "stage" | "status"> 
 }
 
 /** The Sheet's words → the words of the stage tiles. */
-const STATUS: Record<string, string> = { 準備中: "待投遞", 履歷送出: "已送出" };
+export const STATUS: Record<string, string> = { 準備中: "待投遞", 履歷送出: "已送出" };
 
 /** `least`: 興趣職缺 rows under this score are left out like in the Sheet, unless their CV is still to be made. */
 export function mergeJobs(subs: SubmissionRow[], daily: DailyRow[], interest: InterestRow[], phd: PhdRow[], least = 7): Job[] {

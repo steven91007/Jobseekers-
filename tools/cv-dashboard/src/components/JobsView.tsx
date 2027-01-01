@@ -1,9 +1,11 @@
 // 職缺 (#/): every job in one list with where its application stands — 每日職缺 and 投遞表單 together, the 興趣職缺 and
 // PhD posts that have no application yet too. Switch 台灣 / 海外 / 博士 at the top, then filter by stage.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { countryZh, mergeJobs, type Job, type Region, type Stage } from "../../shared/jobs";
-import type { Decision, PhdRow } from "../../shared/pipeline";
+import { STATUS, countryZh, mergeJobs, urlKey, type Job, type Region, type Stage } from "../../shared/jobs";
+import { STATUSES, type Decision, type PhdRow } from "../../shared/pipeline";
+import type { TrackedApp } from "../../shared/report";
 import { api } from "../api";
+import { HistoryPanel } from "./HistoryPanel";
 import { LetterButton, MakeCvButton, useMakeJobs } from "./MakeButtons";
 import { LinkOrText, NoteEdit, ReferralList, SubmissionApply, Updating, errText, referralTone, sheetLink, statusTone, typeTone, useList } from "./pipelineBits";
 import { Badge, Modal, scoreColor } from "./ui";
@@ -124,6 +126,49 @@ function PhdAdd({ p, onAdded }: { p: PhdRow; onAdded: () => void }) {
   );
 }
 
+/** 狀態 as a menu: the choice is written to the Sheet at once. A posting without an application gets its row there. */
+function StatusSelect({ j, onSaved }: { j: Job; onSaved: (status: string) => void }) {
+  const now = j.sub ? j.sub.status || "準備中" : "";
+  const [saving, setSaving] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const change = async (status: string) => {
+    setSaving(status);
+    setErr(null);
+    try {
+      await api.pipelineStatus({
+        url: j.url, row: j.sub ? Number(j.sub.row) : undefined, company: j.company, title: j.title, city: j.city, country: j.country,
+        type: j.daily?.type || j.interest?.type || "", status, from: j.sub?.status,
+      });
+      onSaved(status);
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setSaving(null);
+    }
+  };
+  return (
+    <span className="status-pick">
+      <select
+        className={j.sub ? toneOf(j) : "badge-neutral"}
+        value={saving ?? now}
+        disabled={saving !== null}
+        onChange={(e) => void change(e.target.value)}
+        aria-label={`${j.company}的投遞狀態`}
+        title="改了就直接寫進 Google Sheet"
+      >
+        {!j.sub && <option value="">改狀態…</option>}
+        {(STATUSES.includes(now) || !now ? STATUSES : [now, ...STATUSES]).map((s) => (
+          <option key={s} value={s}>
+            {STATUS[s] ?? s}
+          </option>
+        ))}
+      </select>
+      {saving !== null && <span className="muted">儲存中…</span>}
+      {err && <span className="error">{err}</span>}
+    </span>
+  );
+}
+
 interface Save {
   saving?: Decision;
   error?: string;
@@ -138,10 +183,13 @@ interface ItemProps {
   onDecide: (url: string, d: Decision) => void;
   onNote: (url: string, note: string) => Promise<void>;
   onChanged: () => void;
+  onStatus: (j: Job, status: string) => void;
+  history?: TrackedApp;
+  onHistory: () => void;
   onOpenRun?: (jd: string, runId: string) => void;
 }
 
-function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onOpenRun }: ItemProps) {
+function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onStatus, history, onHistory, onOpenRun }: ItemProps) {
   const [open, setOpen] = useState(false);
   const { sub, daily, interest, phd } = j;
   const lead = daily ?? interest;
@@ -198,7 +246,7 @@ function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onOpenR
             {phd && <PhdLimits p={phd} />}
           </span>
           <span className="sub-state">
-            <Badge tone={toneOf(j)}>{j.status}</Badge>
+            {(!j.sub || j.status === "不投") && <Badge tone={toneOf(j)}>{j.status}</Badge>}
             {sub?.referral_status ? (
               <Badge tone={referralTone(sub.referral_status)}>內推 {sub.referral_status}</Badge>
             ) : (
@@ -210,6 +258,7 @@ function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onOpenR
           </span>
         </button>
         <div className="sub-links">
+          {sub && <StatusSelect j={j} onSaved={(s) => onStatus(j, s)} />}
           {j.url && (
             <a className="btn btn-sm" href={j.url} target="_blank" rel="noreferrer">
               職缺 ↗
@@ -276,6 +325,13 @@ function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onOpenR
               {choice}
             </div>
           )}
+          {!sub && j.url && (
+            <div className="pipe-actions">
+              <span className="muted">已經自己投了?</span>
+              <StatusSelect j={j} onSaved={(s) => onStatus(j, s)} />
+            </div>
+          )}
+          {history && <HistoryPanel a={history} onChanged={onHistory} />}
           {sub?.process && (
             <div className="pipe-process">
               <span className="muted">求職過程</span>
@@ -309,6 +365,12 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
   const interest = useList(api.pipelineInterest, reloadKey);
   const phd = useList(loadPhd, reloadKey);
   const make = useMakeJobs(refresh);
+  const [tracked, setTracked] = useState<Map<string, TrackedApp>>(new Map());
+  const loadHistory = useCallback(
+    () => void api.history().then((d) => setTracked(new Map(d.applications.filter((a) => a.url).map((a) => [urlKey(a.url), a]))), () => undefined), // extra detail: the list works without it
+    [],
+  );
+  useEffect(loadHistory, [loadHistory, reloadKey]);
   const [f, setF] = useState<Filter>(savedFilter);
   const [limit, setLimit] = useState(PAGE);
   const [saves, setSaves] = useState<Record<string, Save>>({});
@@ -362,6 +424,11 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
     } catch (e) {
       setSaves((m) => ({ ...m, [url]: { error: `決定沒有存到:${errText(e)}` } }));
     }
+  };
+  const onStatus = (j: Job, status: string) => {
+    if (j.sub) subs.setData((d) => (d ? { ...d, rows: d.rows.map((r) => (r.row === j.sub!.row ? { ...r, status } : r)) } : d));
+    else refresh();
+    setTimeout(loadHistory, 15_000); // the database follows the Sheet a few seconds later
   };
   const onNote = async (url: string, note: string) => {
     await api.pipelineNote(url, note);
@@ -472,7 +539,7 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
           ) : (
             <div className="sub-list panel">
               {shown.slice(0, limit).map((j) => (
-                <JobItem key={j.key} j={j} make={make} sheetUrl={sheetUrl} save={j.daily && saves[j.daily.url]} onDecide={onDecide} onNote={onNote} onChanged={refresh} onOpenRun={onOpenRun} />
+                <JobItem key={j.key} j={j} make={make} sheetUrl={sheetUrl} save={j.daily && saves[j.daily.url]} onDecide={onDecide} onNote={onNote} onChanged={refresh} onStatus={onStatus} history={j.sub && j.url ? tracked.get(urlKey(j.url)) : undefined} onHistory={loadHistory} onOpenRun={onOpenRun} />
               ))}
             </div>
           )}

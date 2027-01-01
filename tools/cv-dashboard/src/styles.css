@@ -755,3 +755,69 @@ table.plain { width: 100%; border-collapse: collapse; font-size: 13px; }
   .sub-links .job-choice { flex: 1; }
   .sub-links .job-choice button { flex: 1; }
 }
+
+/* 狀態 menu, looks like the badge it replaces */
+.status-pick { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.status-pick select { font: inherit; font-size: 12.5px; font-weight: 600; border: 1px solid var(--border-strong); border-radius: 8px; padding: 4px 8px; min-height: 30px; max-width: 132px; cursor: pointer; }
+.status-pick select option { background: var(--surface); color: var(--text); }
+.status-pick .error { flex-basis: 100%; max-width: 320px; }
+
+/* 進度紀錄 and interview notes */
+.hist { display: grid; gap: 10px; }
+.hist-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.hist-list li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.hist-date { padding: 2px 6px; font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 3px; }
+.hist-edit { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.hist-edit input, .iv-form input, .iv-form select, .iv-form textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+.iv { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; background: var(--surface); }
+.iv-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.iv-head button { margin-left: auto; }
+.iv-text { margin: 0; display: grid; gap: 6px; font-size: 13.5px; }
+.iv-text dt { color: var(--muted); font-size: 12px; }
+.iv-text dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.iv-form { display: grid; gap: 10px; }
+.iv-form label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.iv-form textarea { width: 100%; }
+.iv-form > button { justify-self: start; }
+.iv-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+
+/* 統計 */
+.rep-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.rep-tile { display: grid; gap: 2px; padding: 14px 16px; }
+.rep-tile .n { font-size: 30px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.rep-tile .l { font-weight: 650; }
+.rep-tile .h { font-size: 12px; color: var(--muted); }
+.rep-box { padding: 16px 18px; margin-bottom: 16px; }
+.rep-box h2 { margin: 0 0 6px; font-size: 16px; }
+.rep-box p { margin: 0 0 10px; font-size: 13px; }
+.rep-scroll { overflow-x: auto; }
+.rep-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.rep-table th, .rep-table td { padding: 7px 8px; text-align: right; border-top: 1px solid var(--border); white-space: nowrap; }
+.rep-table thead th { border-top: 0; color: var(--muted); font-weight: 500; font-size: 12.5px; }
+.rep-table th:first-child { text-align: left; }
+.rep-table .bar-col { text-align: left; width: 34%; min-width: 120px; }
+.rep-table .bar { display: inline-block; height: 12px; border-radius: 3px; background: var(--accent); vertical-align: -1px; margin-right: 4px; }
+.rep-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.rep-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.rep-days > div { display: grid; gap: 2px; font-size: 13.5px; }
+.rep-days b { font-size: 22px; }
+.rep-talk { border-top: 1px solid var(--border); padding: 10px 0; }
+.rep-talk summary, .rep-box > details > summary { cursor: pointer; }
+.rep-talk .hist { padding: 10px 0 4px 16px; }
+.rep-undated { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
+.rep-undated li { display: flex; gap: 10px; align-items: baseline; }
+@media (max-width: 760px) {
+  .rep-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .rep-two, .rep-days { grid-template-columns: minmax(0, 1fr); }
+  .rep-box { padding: 14px; }
+  .rep-table th, .rep-table td { padding: 7px 5px; }
+  .funnel .bar { display: none; } /* the rates fit without scrolling */
+  .funnel .bar-col { width: auto; min-width: 0; text-align: right; }
+  .funnel { font-size: 12.5px; }
+  .funnel thead th { white-space: normal; font-size: 11.5px; }
+  .iv-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .iv-form input, .iv-form select, .iv-form textarea, .hist-edit input, .status-pick select { font-size: 16px; }
+  .sub-links { flex-wrap: wrap; }
+  .status-pick select { min-height: 36px; max-width: none; }
+}
+

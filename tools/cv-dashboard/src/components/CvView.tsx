@@ -258,6 +258,7 @@ export function CvView({ jd, reloadKey, changedLines, onAsk, onOpenRun }: Props)
               jd={jd}
               company={row.company}
               info={apply.info}
+              onRefused={apply.reload}
               onStarted={(runId) => {
                 apply.reload();
                 onOpenRun?.(jd, runId);

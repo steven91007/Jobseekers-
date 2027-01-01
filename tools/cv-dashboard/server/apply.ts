@@ -20,6 +20,10 @@ import { countryDir, DASHBOARD_DIR, DATA_DIR, PYTHON, REPO_ROOT } from "./config
 import { findPdf, readJson, readText } from "./artifacts.js";
 import { MEMORY_FILE, MEMORY_RULES } from "./memory.js";
 
+import { syncSoon } from "./tracker.js";
+import { checkPosting } from "./posting.js";
+import { PipelineError, alreadyApplied, markClosed } from "./pipeline.js";
+
 export const APPLY_DIR = path.join(DATA_DIR, "apply");
 export const APPLY_PROFILE_DIR = path.resolve(process.env.APPLY_BROWSER_DIR ?? path.join(APPLY_DIR, "profile"));
 export const APPLY_CDP_PORT = Number(process.env.APPLY_CDP_PORT ?? 9223);
@@ -36,7 +40,7 @@ export const SHEET_NOTE = "submitted from CV dashboard (Auto apply)";
 export const APPLY_TIMEOUT_MS = 25 * 60 * 1000;
 const SUBMIT_TIMEOUT_MS = 3 * 60 * 1000;
 
-export const FILL_STATES: ApplyState[] = ["filled_awaiting_confirm", "blocked_login", "blocked_captcha", "blocked_mfa", "failed"];
+export const FILL_STATES: ApplyState[] = ["filled_awaiting_confirm", "blocked_login", "blocked_captcha", "blocked_mfa", "job_closed", "failed"];
 
 /** What to do at the desk for each blocker (shown in the Apply status panel). */
 export const BLOCKER_HELP: Record<string, string> = {
@@ -46,6 +50,7 @@ export const BLOCKER_HELP: Record<string, string> = {
     "A CAPTCHA / bot check appeared before the form. At the PC, solve it in the apply browser window, then press Auto apply again (Live browser works from the phone). The assistant never solves CAPTCHAs.",
   blocked_mfa:
     "The site asked for a verification code / MFA. At the PC, complete it in the apply browser window (or in Live browser), then press Auto apply again.",
+  job_closed: "職缺已經不在,沒有填表,也沒有送出。如果你打開網頁看到職缺還在,可以再按一次自動填表並選「還是要填」。",
   failed: "The fill run did not finish. Open the run log in the Claude drawer, fix the URL if needed and press Auto apply again.",
   page_lost: "The apply browser was closed, so the filled form is gone. Press Auto apply again to refill it.",
 };
@@ -352,6 +357,7 @@ BLOCKERS — do not bypass
 - Login / sign-in / account creation required → stop, screenshot step-NN.png, state "blocked_login".
 - CAPTCHA, Cloudflare/Turnstile challenge or bot check that stops you before or inside the form → stop, screenshot, state "blocked_captcha". Never solve or click it. (A Turnstile widget that only runs when the form is submitted is NOT a blocker: note it in status.json "notes".)
 - Verification code / MFA → stop, screenshot, state "blocked_mfa".
+- The posting is gone: the page answers 404 / "not found", says the job is closed, filled, expired or no longer available, or sends you to the general job list → stop, screenshot, state "job_closed" with the words you saw in "blocker". Only when the page itself says so; never for a login page, a bot check, a time-out or a slow page.
 - Anything else that prevents filling → state "failed" with the reason.
 
 HARD STOP
@@ -361,7 +367,7 @@ OUTPUT (write into the current directory, ${plan.outDir})
 1. review.png: full-page screenshot of the final review page / the filled form with the final button visible.
 2. fields.json: a JSON array, one object per form field in page order: {"label": "<exact visible label>", "value": "<entered value (full text for generated answers), filename for uploads, or empty>", "source": "profile" | "answers" | "generated" | "inferred" | "blank", "required": true|false, "step": <n>, "note": "<options for choice fields, or why blank>"}.
 3. summary.md: job URL, form type (ATS/host), reached review page yes/no, the field table, uploaded filenames as the page shows them, blockers, and "NOT SUBMITTED - awaiting the candidate's Confirm & submit".
-4. status.json: {"state": "filled_awaiting_confirm" | "blocked_login" | "blocked_captcha" | "blocked_mfa" | "failed", "reachedReview": true|false, "submitted": false, "url": "<URL of the tab that holds the filled form>", "formType": "<ATS or host>", "submitControl": {"text": "<exact visible text of the final submit button, e.g. Bewerbung abschicken>"} | null, "filledCount": <n>, "pendingCount": <n blank fields>, "requiredBlank": <n required fields left blank>, "blocker": "<what and where>" | null, "notes": "<anything the candidate should know>" | null, "startedAt": "${plan.startedAt}", "finishedAt": "<ISO time>"}. Use "filled_awaiting_confirm" only when the profile fields and resume are in the form and the final button is on the page.
+4. status.json: {"state": "filled_awaiting_confirm" | "blocked_login" | "blocked_captcha" | "blocked_mfa" | "job_closed" | "failed", "reachedReview": true|false, "submitted": false, "url": "<URL of the tab that holds the filled form>", "formType": "<ATS or host>", "submitControl": {"text": "<exact visible text of the final submit button, e.g. Bewerbung abschicken>"} | null, "filledCount": <n>, "pendingCount": <n blank fields>, "requiredBlank": <n required fields left blank>, "blocker": "<what and where>" | null, "notes": "<anything the candidate should know>" | null, "startedAt": "${plan.startedAt}", "finishedAt": "<ISO time>"}. Use "filled_awaiting_confirm" only when the profile fields and resume are in the form and the final button is on the page.
 Finish with the same field summary as your final message.`;
 }
 
@@ -456,7 +462,7 @@ async function findTab(url: string): Promise<string | null> {
 
 /** After the fill run: normalise status.json (a run that wrote none, or a wrong state, is "failed";
  *  "submitted" is never accepted from the fill run) and record the CDP endpoint + tab for submit. */
-export async function finishApply(_rec: AppRec, plan: ApplyPlan, run: ClaudeRun): Promise<void> {
+export async function finishApply(rec: AppRec, plan: ApplyPlan, run: ClaudeRun): Promise<void> {
   const file = path.join(plan.outDir, "status.json");
   const raw = readJson<Partial<ApplyStatusFile>>(file);
   const st: ApplyStatusFile = {
@@ -484,6 +490,43 @@ export async function finishApply(_rec: AppRec, plan: ApplyPlan, run: ClaudeRun)
   st.targetId = await findTab(st.url);
   st.runId = run.id;
   writeStatus(file, st);
+  if (st.state === "job_closed") await reportClosed(rec, plan.url, st.blocker || "網頁顯示職缺已關閉");
+}
+
+/** The posting is gone: no form, and the Sheet row (still 準備中) → 職缺已關閉. Returns what the page shows. */
+export async function reportClosed(rec: AppRec, url: string, why: string): Promise<string> {
+  try {
+    const r = await markClosed({ url, app_dir: rec.dir, why: why.slice(0, 200) });
+    return r.ok ? "狀態已改成「職缺已關閉」" : r.why === "not found" ? "投遞表單沒有這一列,沒有改狀態" : `狀態沒有改(${r.why})`;
+  } catch (e) {
+    return `狀態沒有改成功:${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+/** status.json of a fill that never started because the posting is gone. An earlier filled form is no longer offered. */
+export function writeClosed(rec: AppRec, url: string, why: string): void {
+  const out = applyDir(rec.jd);
+  mkdirSync(out, { recursive: true });
+  const at = new Date().toISOString();
+  writeStatus(path.join(out, "status.json"), {
+    state: "job_closed", reachedReview: false, submitted: false, url, pendingCount: null, blocker: why, startedAt: at, finishedAt: at,
+  } as ApplyStatusFile);
+}
+
+/** Why this application must not be filled or sent (again), else null. Sent from here, or sent
+ *  according to the Sheet (any row of the same posting). */
+export async function applyBlock(rec: AppRec, url: string | null): Promise<string | null> {
+  const out = applyDir(rec.jd);
+  const st = readJson<ApplyStatusFile>(path.join(out, "status.json"));
+  if (st?.state === "submitted") return "這份申請已經從這裡送出過,不會再投一次";
+  let sent: Awaited<ReturnType<typeof alreadyApplied>>;
+  try {
+    sent = await alreadyApplied(rec.jd, url);
+  } catch (e) {
+    if (e instanceof PipelineError && process.env.PIPELINE_SHEET_LIVE !== "1") return null; // no Sheet connected
+    return `讀不到 Google Sheet,無法確認有沒有投過,所以先不動:${e instanceof Error ? e.message : String(e)}`;
+  }
+  return sent ? `這個職缺已經投過(投遞表單第 ${sent.row} 列:${sent.status})` : null;
 }
 
 export interface FieldEdit {
@@ -539,6 +582,15 @@ export function startSubmit(rec: AppRec): Promise<ApplyStatusFile> {
         writeStatus(file, now);
       }
       if (now.state === "submitted") await pushSubmittedToSheet(rec, out, now);
+      else if (now.state === "submit_failed") {
+        const url = jobUrl(rec.jd, rec.dir).url; // the form may have failed because the job was closed meanwhile
+        const seen = url ? await checkPosting(url) : null;
+        if (seen?.state === "closed") {
+          now = { ...now, state: "job_closed", blocker: seen.why };
+          writeStatus(file, now);
+          await reportClosed(rec, url!, seen.why);
+        }
+      }
       submitting.delete(rec.jd);
       resolve(now);
     });
@@ -561,6 +613,7 @@ export async function pushSubmittedToSheet(rec: AppRec, out: string, st: ApplySt
   const rowsFile = path.join(out, "sheet_row.json");
   writeFileSync(rowsFile, JSON.stringify([row], null, 2));
   const result = await runPush(rowsFile);
+  syncSoon();
   writeFileSync(path.join(out, "sheet.json"), JSON.stringify({ ...result, row, at: new Date().toISOString() }, null, 2));
 }
 

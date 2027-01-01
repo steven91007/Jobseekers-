@@ -80,7 +80,7 @@ export function stateTone(state: string): string {
 export function statusTone(status: string): string {
   if (/offer/i.test(status)) return "badge-ok";
   if (/拒絕/.test(status)) return "badge-bad";
-  if (/不考慮/.test(status)) return "badge-neutral";
+  if (/不考慮|已關閉/.test(status)) return "badge-neutral";
   if (/準備中/.test(status)) return "badge-warn";
   return status ? "badge-info" : "badge-neutral";
 }

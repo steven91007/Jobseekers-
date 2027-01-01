@@ -22,6 +22,9 @@ import {
   coverLetterPdf,
   saveEdits,
   startSubmit,
+  applyBlock,
+  reportClosed,
+  writeClosed,
   validJobUrl,
 } from "./apply.js";
 import { ANSWERS_TIMEOUT_MS, answersArgv, answersInfo, answersPrompt, saveQuestions, validQuestions } from "./answers.js";
@@ -32,7 +35,9 @@ import { letterRun, makeCv, makeJobs } from "./produce.js";
 import { LiveError, liveDialog, liveInput, liveStream, liveTabs } from "./live.js";
 import { MockError, answerMock, finishMock, mockApps, reportMock, retryMock, sessionView, skipMock, startMock, validId } from "./mock.js";
 import { phdList } from "./phd.js";
-import { list, PipelineError, addInterest, referralSent, setDecision, setNote, } from "./pipeline.js";
+import { checkPosting } from "./posting.js";
+import { list, PipelineError, addInterest, referralSent, setDecision, setNote, setStatus } from "./pipeline.js";
+import { saveInterview, setEventDate, trackerDump } from "./tracker.js";
 
 const TARGET_KINDS: TargetKind[] = [
   "name", "headline", "contact", "section", "summary", "skill_row", "role",
@@ -48,6 +53,9 @@ const MIME: Record<string, string> = {
   ".ico": "image/x-icon",
   ".json": "application/json",
 };
+
+/** Applications being checked before a fill run, or being sent: one at a time. */
+const checking = new Set<string>();
 
 class HttpError extends Error {
   constructor(public status: number, message: string, public extra: Record<string, unknown> = {}) {
@@ -208,10 +216,14 @@ export function createApp(runner = new ClaudeRunner()) {
           if (name === "daily" || name === "interest" || name === "submissions") return json(res, 200, await list(name, url.searchParams.get("cached") === "1"));
           if (parts[2] === "phd") return json(res, 200, await phdList());
           if (parts[2] === "make-cv") return json(res, 200, makeJobs());
+          if (parts[2] === "history") return json(res, 200, await trackerDump(url.searchParams.get("fresh") === "1"));
         }
         if (method === "POST") {
           if (parts[2] === "daily" && parts[3] === "decision" && parts.length === 4) return json(res, 200, await setDecision(await readBody(req)));
           if (parts[2] === "daily" && parts[3] === "note" && parts.length === 4) return json(res, 200, await setNote(await readBody(req)));
+          if (parts[2] === "status" && parts.length === 3) return json(res, 200, await setStatus(await readBody(req)));
+          if (parts[2] === "history" && parts[3] === "interview" && parts.length === 4) return json(res, 200, await saveInterview(await readBody(req)));
+          if (parts[2] === "history" && parts[3] === "date" && parts.length === 4) return json(res, 200, await setEventDate(await readBody(req)));
           if (parts[2] === "make-cv" && parts.length === 3) return json(res, 202, await makeCv(await readBody(req)));
           if (parts[2] === "interest" && parts.length === 3) return json(res, 200, await addInterest(await readBody(req)));
           if (parts[2] === "referral-sent" && parts.length === 3) return json(res, 200, await referralSent(await readBody(req)));
@@ -344,6 +356,23 @@ export function createApp(runner = new ClaudeRunner()) {
           if (!url) throw new HttpError(400, "A valid http(s) job URL is required");
           const busy = runner.list().find((r) => r.jd === rec.jd && r.mode === "apply" && (r.status === "running" || r.status === "queued"));
           if (busy) throw new HttpError(409, "An Apply run for this application is already queued or running", { runId: busy.id });
+          if (checking.has(rec.jd)) throw new HttpError(409, "正在檢查這個職缺,請稍等");
+          checking.add(rec.jd);
+          try {
+            const old = applyInfo(rec, dir).status?.state;
+            if (old === "submitting") throw new HttpError(409, "正在送出這份申請");
+            if (old === "submit_uncertain" && body.force !== true) throw new HttpError(409, "上次按了送出,但沒有看到確認訊息,可能已經投出去了。請先查信箱;確定沒有送出才再填一次。", { code: "uncertain" });
+            const [block, seen] = await Promise.all([applyBlock(rec, url), body.force === true ? null : checkPosting(url)]);
+            if (block) throw new HttpError(409, block, { code: "applied" });
+            if (seen?.state === "closed") {
+              const saved = jobUrl(rec.jd, dir).url;
+              if (saved && saved !== url) throw new HttpError(409, `你填的連結打不開(${seen.why}),沒有填表,也沒有改狀態。請檢查連結。`, { code: "closed" });
+              writeClosed(rec, url, seen.why);
+              throw new HttpError(409, `職缺已經關閉(${seen.why}),沒有填表。${await reportClosed(rec, url, seen.why)}。`, { code: "closed" });
+            }
+          } finally {
+            checking.delete(rec.jd);
+          }
           let plan: ReturnType<typeof prepareApply>;
           try {
             plan = prepareApply(rec, dir, url);
@@ -381,6 +410,12 @@ export function createApp(runner = new ClaudeRunner()) {
             throw new HttpError(409, `Nothing to submit: state is ${info.submitting ? "submitting" : info.status?.state ?? "none"}`);
           }
           if (body.url !== info.status.url) throw new HttpError(409, "The form URL changed since you reviewed it; reload the page");
+          if (checking.has(rec.jd) || runner.list().some((r) => r.jd === rec.jd && r.mode === "apply" && (r.status === "running" || r.status === "queued")))
+            throw new HttpError(409, "這份申請正在填表或送出,請稍等");
+          checking.add(rec.jd);
+          try {
+          const block = await applyBlock(rec, jobUrl(rec.jd, dir).url);
+          if (block) throw new HttpError(409, block, { code: "applied" });
           try {
             saveEdits(rec.jd, body.edits);
           } catch (e) {
@@ -388,6 +423,9 @@ export function createApp(runner = new ClaudeRunner()) {
           }
           const done = await startSubmit(rec);
           return json(res, 200, { state: done.state, submitted: done.submitted, error: done.submitError ?? null, confirmationText: done.confirmationText ?? null });
+          } finally {
+            checking.delete(rec.jd);
+          }
         }
         if (parts[4] === "cover-letter" && parts.length === 5 && method === "GET") {
           const pdf = coverLetterPdf(rec);

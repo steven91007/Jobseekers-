@@ -496,6 +496,7 @@ REJECT_RE = (r"unfortunately[^.]{0,160}?\b(not|decided|unable to offer|other can
              r"für (einen|eine) andere\w* (kandidat|bewerber)\w*)|absage")
 REQUEST_RE = (r"could you (please )?(send|share|provide)|please (provide|send|complete|fill)|assessment|take[- ]home|"
               r"coding (challenge|test)|questionnaire|salary expectation|notice period|work permit|"
+              r"ask you (a few|a couple of|some)( more| additional)? questions|complete the (following )?form|"
               r"additional (information|documents)|unterlagen nachreichen|gehaltsvorstellung|fragebogen")
 ACK_RE = (r"thank you for (your )?(applying|application|interest)|thanks for applying|received your application|"
           r"application (has been )?received|we have received|eingangsbestätigung|bewerbung (ist )?(bei uns )?eingegangen|"
@@ -1284,7 +1285,7 @@ def label_mails(mails: list[dict], name: str, http=None, kinds: set[str] | None 
 
 def gmail_query(start: dt.date, rows: list[dict]) -> str:
     doms = " OR ".join(ats_domains())
-    open_cos = sorted({clean_name(r["company"]) for r in rows if r.get("status") not in ("被拒絕", "")
+    open_cos = sorted({clean_name(r["company"]) for r in rows if r.get("status") not in ("被拒絕", "主動拒絕", "職缺已關閉", "")
                        and len(norm_co(r["company"])) >= 5 and not r.get("end")})[:40]
     cos = " OR ".join(f'"{c}"' for c in open_cos)
     excl = " ".join(f"-from:{x}" for x in ALERT_QUERY_EXCLUDE)

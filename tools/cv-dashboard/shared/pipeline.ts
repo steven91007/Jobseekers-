@@ -3,6 +3,9 @@
 
 export type JobType = "AI agent" | "ML learning" | "automation" | "";
 export type Decision = "未確認" | "是" | "否";
+/** 狀態 in 投遞表單, in the order of an application (sheets_api.py STATUSES). */
+export const STATUSES = ["準備中", "履歷送出", "第一關面試", "第二關面試", "第三關面試", "第四關面試", "第五關面試", "收到Offer", "被拒絕", "主動拒絕", "職缺已關閉"];
+export const JOB_CLOSED = "職缺已關閉";
 export const DECISIONS: Decision[] = ["未確認", "是", "否"];
 
 interface SheetRowBase {

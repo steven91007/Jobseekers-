@@ -435,6 +435,7 @@ export type ApplyState =
   | "blocked_login"
   | "blocked_captcha"
   | "blocked_mfa"
+  | "job_closed"
   | "failed"
   | "submitting"
   | "submitted"

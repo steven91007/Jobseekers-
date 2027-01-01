@@ -129,6 +129,21 @@ def url_key(u):
     return re.sub(r"^https?://(www\.)?", "", s.split("#")[0].split("?")[0], flags=re.I).rstrip("/").lower()
 
 
+TRACKING = re.compile(r"(utm_\w+|gh_src|src|source|ref|refid|trk|trackingid|jobsource|lipi|fbclid|gclid)$", re.I)
+
+
+def job_key(u):
+    """Like url_key, but a job named only by its query or after the # (jobs?id=101, #/job/7) keeps that part: for writes that
+    must hit one posting. Same rule as the dashboard's urlKey."""
+    k, s = url_key(u), str(u or "").strip()
+    if not s or k.startswith("li:"):
+        return k
+    p = urllib.parse.urlsplit(s)
+    q = urllib.parse.urlencode(sorted((a, b) for a, b in urllib.parse.parse_qsl(p.query, keep_blank_values=True) if not TRACKING.match(a)))
+    frag = "#" + p.fragment if re.match(r"(?!:~:)(?:!?/|.*\d)", p.fragment) else ""
+    return k + ("?" + q if q else "") + frag
+
+
 def pair_key(company, title):
     norm = lambda v: re.sub(r"[^a-z0-9一-鿿]+", "", re.sub(r"\(.*?\)", "", str(v or "").lower()))
     return "ct:" + norm(company) + "|" + norm(title)
@@ -156,7 +171,10 @@ def cell_data(v):
     return {"userEnteredValue": {"stringValue": "" if v is None else str(v)}}, "userEnteredValue"
 
 
-FINAL_STATUSES = {"被拒絕", "不考慮"}
+JOB_CLOSED = "職缺已關閉"  # the posting was gone before the candidate applied
+FINAL_STATUSES = {"被拒絕", "不考慮", "主動拒絕", JOB_CLOSED}
+# every 狀態 the web page can set; the dropdown of a row is extended when its list lacks the value
+STATUSES = ["準備中", "履歷送出", "第一關面試", "第二關面試", "第三關面試", "第四關面試", "第五關面試", "收到Offer", "被拒絕", "主動拒絕", JOB_CLOSED]
 STAGE_NUM = "一二三四五六七八九十"
 
 
@@ -1155,7 +1173,7 @@ class Backend:
             head = " · ".join(x for x in (j.get("type"), f"評分 {j['score']}/10" if j.get("score") else "") if x)
             cond = "\n".join(x for x in [head] + ["• " + str(q) for q in reqs] if x)
             ats = j.get("ats")
-            proc = f"- {mmdd(j.get('date'))} CV" + (" + cover letter" if j.get("cover_letter") or j.get("has_cover_letter") else "") + \
+            proc = j.get("process") or f"- {mmdd(j.get('date'))} CV" + (" + cover letter" if j.get("cover_letter") or j.get("has_cover_letter") else "") + \
                 " 產生" + (f" (ATS {ats})" if ats not in (None, "") else "")
             bk = self.book
             bk.set(tab, r, c.get("順序"), seq)
@@ -1171,7 +1189,8 @@ class Backend:
             bk.set(tab, r, c.get("求職過程"), proc)
             if j.get("referrers"):
                 bk.set(tab, r, c.get("內推人"), self.referrers_text(j["referrers"]))
-            bk.set(tab, r, c.get("履歷版本"), self.resume_cell(j))
+            if not j.get("process"):
+                bk.set(tab, r, c.get("履歷版本"), self.resume_cell(j))
             self.write_extras(tab, h, r, {**j, "url": u, "date": j.get("date") or today()})
             added.append({"url": u, "row": r})
         if added:
@@ -1231,6 +1250,126 @@ class Backend:
             if fixes:
                 self.update_by_url(name, fixes)
         return {"changed": changed}
+
+    def a_tracker_rows(self, b):
+        """Every application row of the three tracker tabs, for the history database (tracker_db.py)."""
+        main, mh, auto, ah = self.legacy()
+        out = []
+        for t in (main, auto, self.submit_tab((main, mh, auto, ah))):
+            out += [{**r, "tab": t.title} for r in self.read_submissions(t)]
+        return {"rows": out}
+
+    def put_status(self, tab, h, r, status, line=""):
+        """狀態 of one row, its dropdown extended when the list lacks the value, 結束追蹤日期 and a 求職過程 line."""
+        c = h["cols"]
+        rule = tab.cell(r, c["狀態"]).get("dataValidation")
+        cond = (rule or {}).get("condition", {})
+        if cond.get("type") == "ONE_OF_LIST" and status not in [v.get("userEnteredValue") for v in cond.get("values", [])]:
+            more = {**rule, "condition": {**cond, "values": cond["values"] + [{"userEnteredValue": status}]}}
+            self.book.validate(tab, r, c["狀態"], more)
+        before = disp(tab.cell(r, c["狀態"])).strip()
+        self.book.set(tab, r, c["狀態"], status)
+        end = c.get("結束追蹤日期")
+        if end and status in FINAL_STATUSES and not disp(tab.cell(r, end)).strip():
+            self.book.set(tab, r, end, to_date(today()))
+        elif end and status not in FINAL_STATUSES and before in FINAL_STATUSES:
+            self.book.set(tab, r, end, "")  # open again
+        if line:
+            self.append_process(tab, h, r, f"- {mmdd(today())} {line}")
+
+    def a_change_status(self, b):
+        """Set 狀態 of applications in 投遞表單 (the web page, and a posting found closed before applying), the same job's
+        row in 求職追蹤表_AI 投遞, and 處理狀態 in 每日職缺 / 興趣職缺 so the daily run does not prepare it again.
+        rows: [{url, row?, company?, app_dir?, status, from?, line?, auto?, add?}]
+          from  the status the page showed: another one in the Sheet now → skipped ("changed"), nothing is written;
+          auto  not the candidate's own choice: only a row that is still 準備中 (or empty);
+          add   {company, title, …}: no row yet → a new one."""
+        legacy = self.legacy()
+        main, mh, auto, ah = legacy
+        tab = self.submit_tab(legacy)
+        h = headers(tab)
+        folder = lambda p: next((x for x in re.split(r"[\\/]", str(p or "")) if re.match(r"\d{8}_", x)), None)
+        updated, skipped = [], []
+        for j in b.get("rows") or []:
+            status, url = str(j.get("status") or ""), str(j.get("url") or "").strip()
+            if status not in STATUSES:
+                skipped.append({**j, "why": "unknown status"})
+                continue
+            rows = self.read_submissions(tab)
+            key = job_key(url) if url else None
+            fits = lambda r: (key and r.get("url") and job_key(r["url"]) == key) or \
+                (not key and j.get("company") and pair_key(r.get("company"), "") == pair_key(j["company"], ""))
+            hit = next((r for r in rows if j.get("row") and r["row"] == int(j["row"]) and fits(r)), None) or \
+                next((r for r in rows if key and fits(r)), None) or \
+                next((r for r in rows if folder(j.get("app_dir")) and folder(r.get("app_dir")) == folder(j["app_dir"])), None)
+            if hit is None:
+                if not isinstance(j.get("add"), dict) or not re.match(r"https?://", url, re.I):
+                    skipped.append({**j, "why": "not found"})
+                    continue
+                self.a_submissions_append({"rows": [{**j["add"], "url": url, "status": self.default_status(),
+                                                     "process": f"- {mmdd(today())} 從網頁加入"}]})
+                hit = next(r for r in self.read_submissions(tab) if r.get("url") and url_key(r["url"]) == url_key(url))
+            else:
+                cur = str(hit.get("status") or "").strip()
+                if "from" in j and str(j["from"] or "").strip() != cur:
+                    skipped.append({**j, "why": "changed", "current": cur})
+                    continue
+                if j.get("auto") and stage_rank(cur) != 0:
+                    skipped.append({**j, "why": f"{cur}: not changed", "current": cur})
+                    continue
+            before = str(hit.get("status") or "").strip()
+            line = j.get("line") or f"{status} (網頁)"
+            if before != status:
+                self.put_status(tab, h, hit["row"], status, line)
+            keys = {job_key(u) for u in (url, hit.get("url")) if u}
+            for t, th in ((auto, ah),):
+                for r in self.read_submissions(t):
+                    if r.get("url") and job_key(r["url"]) in keys and str(r.get("status") or "").strip() != status \
+                            and not (j.get("auto") and stage_rank(r.get("status")) != 0):
+                        self.put_status(t, th, r["row"], status, line)
+            state = "略過" if status in FINAL_STATUSES - {"被拒絕"} else "已投遞" if stage_rank(status) != 0 else \
+                "已產 CV" if hit.get("cv") or hit.get("app_dir") else None
+            if state:
+                lead = [{"url": u, "state": state} for u in {url, hit.get("url") or ""} if u]
+                self.update_by_url(PIPE_NAME, lead)
+                self.update_by_url(INTEREST_NAME, lead)
+            updated.append({"url": hit.get("url") or url, "row": hit["row"], "company": hit.get("company"), "from": before, "status": status})
+        return {"updated": updated, "skipped": skipped}
+
+    def a_interview_note(self, b):
+        """The notes of one interview round into 面試紀錄 / 面試回饋 / 面試反思, as a block 【第N關 date】. Only the block
+        as it was saved last time (`before`) is replaced; text written by hand always stays.
+        {tab, row, company, url, round, held_on?, notes, feedback, reflection, before?}"""
+        legacy = self.legacy()
+        t = next((x for x in (legacy[0], legacy[2], self.submit_tab(legacy)) if x.title == b.get("tab")), None)
+        h = headers(t) if t else None
+        if not h:
+            return {"updated": False, "why": "tab not found"}
+        want, name = job_key(b.get("url")), pair_key(b.get("company"), b.get("title"))
+        hits = [x["row"] for x in self.read_submissions(t)
+                if (job_key(x.get("url")) == want if want else not x.get("url") and pair_key(x.get("company"), x.get("title")) == name)]
+        r = int(b.get("row") or 0)
+        if r not in hits:  # the tab was sorted since the last sync
+            if len(hits) != 1:
+                return {"updated": False, "why": "the row of this job is not certain"}
+            r = hits[0]
+        mark = f"【第{STAGE_NUM[int(b['round']) - 1]}關"
+        for key, title in (("notes", "面試紀錄"), ("feedback", "面試回饋"), ("reflection", "面試反思")):
+            c = h["cols"].get(title)
+            if not c:
+                continue
+            old = disp(t.cell(r, c))
+            text, last = str(b.get(key) or "").strip(), b.get("before") or {}
+            as_block = lambda v, day: f"{mark}{' ' + day if day else ''}】\n{v}" if v else ""
+            block, was = as_block(text, b.get("held_on")), str(last.get(key) or "").strip()
+            written = next((x for x in (as_block(was, last.get("held_on")), was) if x and x in old), "")
+            if text in (old.strip(), "") and not written or old.strip() == text:
+                continue
+            new = old.replace(written, block, 1) if written else "\n".join(x for x in (old.rstrip(), block) if x)
+            new = re.sub(r"\n{2,}(?=【第)", "\n", new).strip("\n") if not block else new
+            if new != old:
+                self.book.set(t, r, c, new)
+        return {"updated": True}
 
     def a_referral_sent(self, b):
         tab = self.submit_tab()

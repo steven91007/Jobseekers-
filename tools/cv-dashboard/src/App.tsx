@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BoardEvent, ClaudeTarget, RunBoard, TargetLibrary } from "../shared/types";
 import { ApplicationsView } from "./components/ApplicationsView";
 import { JobsView } from "./components/JobsView";
+import { ReportView } from "./components/ReportView";
 import { PipelineView } from "./components/PipelineView";
 import { CvView } from "./components/CvView";
 import { MockView } from "./components/MockView";
@@ -13,12 +14,14 @@ type Route =
   | { name: "app"; jd: string }
   | { name: "jobs" }
   | { name: "interest" }
+  | { name: "report" }
   | { name: "mock"; jd: string | null; id: string | null };
 
 function parseHash(): Route {
   const mk = /^#\/mock(?:\/([^/?#]+)\/([^/?#]+))?\/?$/.exec(window.location.hash);
   if (mk) return { name: "mock", jd: mk[1] ? decodeURIComponent(mk[1]) : null, id: mk[2] ? decodeURIComponent(mk[2]) : null };
   if (/^#\/pipeline\/interest\/?$/.test(window.location.hash)) return { name: "interest" };
+  if (/^#\/report\/?$/.test(window.location.hash)) return { name: "report" };
   const m = /^#\/app\/([^/?#]+)/.exec(window.location.hash);
   if (m) return { name: "app", jd: decodeURIComponent(m[1]) };
   // the plain address (and the old #/pipeline/daily, /submissions) opens the jobs; the CV list is #/apps
@@ -28,6 +31,7 @@ function parseHash(): Route {
 const NAV: { href: string; label: string; on: (r: Route) => boolean }[] = [
   { href: "#/", label: "職缺", on: (r) => r.name === "jobs" },
   { href: "#/pipeline/interest", label: "興趣職缺", on: (r) => r.name === "interest" },
+  { href: "#/report", label: "統計", on: (r) => r.name === "report" },
   { href: "#/apps", label: "履歷", on: (r) => r.name === "home" || r.name === "app" },
   { href: "#/mock", label: "模擬面試", on: (r) => r.name === "mock" },
 ];
@@ -141,6 +145,8 @@ export function App() {
           <MockView key={`${route.jd}/${route.id}`} jd={route.jd} id={route.id} />
         ) : route.name === "interest" ? (
           <PipelineView />
+        ) : route.name === "report" ? (
+          <ReportView />
         ) : route.name === "jobs" ? (
           <JobsView onOpenRun={(j, runId) => setDrawer({ tab: "run", jd: j, target: null, runId })} />
         ) : (

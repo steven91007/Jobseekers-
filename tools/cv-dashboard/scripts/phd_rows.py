@@ -39,7 +39,21 @@ def rows(path):
                 yield {k: ("" if cells.get(col, "") == "未標示" else cells.get(col, "")) for col, k in head.items()}
 
 
+def first_seen(folder):
+    """{address: day} from data/phd/seen.json next to the reports: when a post without a date first showed up."""
+    try:
+        seen = json.loads((Path(folder).parent / "data" / "phd" / "seen.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {address(u): d for posts in seen.values() for u, d in posts.items()}
+
+
+def address(url):
+    return re.sub(r"^https?://", "", url).rstrip("/").lower()
+
+
 def main(dirs):
+    seen = {k: v for d in dirs for k, v in first_seen(d).items()}
     newest = {}
     for d in dirs:
         for p in Path(d).rglob("phd_*.xlsx"):
@@ -49,7 +63,7 @@ def main(dirs):
     for p in sorted(newest.values(), key=lambda p: p.stem):
         for r in rows(p):
             if re.match(r"https?://", r.get("url", "")):
-                out[r["url"]] = {**r, "seen": p.stem[4:]}
+                out[r["url"]] = {**r, "seen": "" if seen.get(address(r["url"])) == "baseline" else seen.get(address(r["url"]), p.stem[4:])}
     print(json.dumps({"rows": list(out.values()), "date": max((p.stem[4:] for p in newest.values()), default="")}, ensure_ascii=False))
 
 
