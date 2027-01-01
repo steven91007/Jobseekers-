@@ -821,3 +821,11 @@ table.plain { width: 100%; border-collapse: collapse; font-size: 13px; }
   .status-pick select { min-height: 36px; max-width: none; }
 }
 
+/* 待補填表單: mails that ask for another form */
+.form-mail { margin-bottom: 14px; }
+.form-mail.waiting { border-left: 4px solid var(--warn); }
+.form-mail-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
+.form-mail-bar .btn-sm { margin-left: auto; }
+.form-mail-item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--border); }
+.form-mail-text { flex: 1 1 260px; min-width: 0; display: grid; line-height: 1.4; overflow-wrap: anywhere; }
+.form-mail .error { margin: 0 14px 10px; }

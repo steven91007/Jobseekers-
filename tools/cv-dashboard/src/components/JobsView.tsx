@@ -5,6 +5,7 @@ import { STATUS, countryZh, mergeJobs, urlKey, type Job, type Region, type Stage
 import { STATUSES, type Decision, type PhdRow } from "../../shared/pipeline";
 import type { TrackedApp } from "../../shared/report";
 import { api } from "../api";
+import { FormMailPanel } from "./FormMailPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { LetterButton, MakeCvButton, useMakeJobs } from "./MakeButtons";
 import { LinkOrText, NoteEdit, ReferralList, SubmissionApply, Updating, errText, referralTone, sheetLink, statusTone, typeTone, useList } from "./pipelineBits";
@@ -464,6 +465,7 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
       </div>
       {sources.some((s) => s.l.loading && s.l.data) && <Updating />}
       {sources.map((s) => s.l.error && <div key={s.name} className="error">{`${s.name}讀取失敗:${s.l.error}`}</div>)}
+      <FormMailPanel jobs={all} onOpenRun={onOpenRun} />
       <div className="region-tabs" role="group" aria-label="地區">
         {REGIONS.map((r) => (
           <button key={r.id} aria-pressed={f.region === r.id} title={r.hint} onClick={() => set({ region: r.id, country: "", stage: "all", sort: r.id === "phd" ? "deadline" : "new" })}>

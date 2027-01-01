@@ -34,6 +34,7 @@ import { editMemory, forget, listMemory } from "./memory.js";
 import { letterRun, makeCv, makeJobs } from "./produce.js";
 import { LiveError, liveDialog, liveInput, liveStream, liveTabs } from "./live.js";
 import { MockError, answerMock, finishMock, mockApps, reportMock, retryMock, sessionView, skipMock, startMock, validId } from "./mock.js";
+import { formMail, formMailDone, formMailScan } from "./formmail.js";
 import { phdList } from "./phd.js";
 import { checkPosting } from "./posting.js";
 import { list, PipelineError, addInterest, referralSent, setDecision, setNote, setStatus } from "./pipeline.js";
@@ -216,11 +217,14 @@ export function createApp(runner = new ClaudeRunner()) {
           if (name === "daily" || name === "interest" || name === "submissions") return json(res, 200, await list(name, url.searchParams.get("cached") === "1"));
           if (parts[2] === "phd") return json(res, 200, await phdList());
           if (parts[2] === "make-cv") return json(res, 200, makeJobs());
+          if (parts[2] === "form-mail") return json(res, 200, formMail());
           if (parts[2] === "history") return json(res, 200, await trackerDump(url.searchParams.get("fresh") === "1"));
         }
         if (method === "POST") {
           if (parts[2] === "daily" && parts[3] === "decision" && parts.length === 4) return json(res, 200, await setDecision(await readBody(req)));
           if (parts[2] === "daily" && parts[3] === "note" && parts.length === 4) return json(res, 200, await setNote(await readBody(req)));
+          if (parts[2] === "form-mail" && parts[3] === "scan" && parts.length === 4) return json(res, 200, await formMailScan());
+          if (parts[2] === "form-mail" && parts[3] === "done" && parts.length === 4) return json(res, 200, await formMailDone(await readBody(req)));
           if (parts[2] === "status" && parts.length === 3) return json(res, 200, await setStatus(await readBody(req)));
           if (parts[2] === "history" && parts[3] === "interview" && parts.length === 4) return json(res, 200, await saveInterview(await readBody(req)));
           if (parts[2] === "history" && parts[3] === "date" && parts.length === 4) return json(res, 200, await setEventDate(await readBody(req)));

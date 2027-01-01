@@ -247,7 +247,7 @@ uv pip install --python ~/.local/bin/python3 --break-system-packages google-auth
 
 ```bash
 python3 tools/pipeline/macos/schedule.py test        # 先測:在背景環境跑 Pages、Safari、通知(不碰 Sheet),權限視窗按「允許」
-python3 tools/pipeline/macos/schedule.py install     # 每日 00:00、平日早晨 07:30、看門狗 06:30/09:00/13:30/18:30,加上常駐的 dashboard
+python3 tools/pipeline/macos/schedule.py install     # 每日 00:00、待補填表單檢查 00:30、平日早晨 07:30、看門狗 06:30/09:00/13:30/18:30,加上常駐的 dashboard
 python3 tools/pipeline/macos/schedule.py install dashboard   # 只裝 dashboard(不開排程)
 python3 tools/pipeline/macos/schedule.py status
 python3 tools/pipeline/macos/schedule.py run daily   # 現在跑一次(正式 Sheet)

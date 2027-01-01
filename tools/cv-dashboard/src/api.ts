@@ -17,7 +17,7 @@ import type {
   MockStage,
 } from "../shared/types";
 import type { LiveInput, LiveTab } from "../shared/live";
-import type { DailyRow, Decision, InterestAppendResult, InterestRow, MakeJob, PhdList, PipelineList, SubmissionRow } from "../shared/pipeline";
+import type { DailyRow, Decision, FormMailList, InterestAppendResult, InterestRow, MakeJob, PhdList, PipelineList, SubmissionRow } from "../shared/pipeline";
 import type { Interview, TrackerDump } from "../shared/report";
 import type { FormMemory, FormSuggestResult, FormView } from "../shared/form";
 
@@ -119,6 +119,9 @@ export const api = {
   pipelineInterest: (cached = false) => request<PipelineList<InterestRow>>(`/api/pipeline/interest${cached ? "?cached=1" : ""}`),
   pipelineSubmissions: (cached = false) => request<PipelineList<SubmissionRow>>(`/api/pipeline/submissions${cached ? "?cached=1" : ""}`),
   /** Mails that ask for another form; scan reads the last days of Gmail (up to a minute). */
+  formMail: () => request<FormMailList>("/api/pipeline/form-mail"),
+  formMailScan: () => request<FormMailList>("/api/pipeline/form-mail/scan", post({})),
+  formMailDone: (id: string, undo = false) => request<FormMailList>("/api/pipeline/form-mail/done", post({ id, undo })),
   pipelinePhd: () => request<PhdList>("/api/pipeline/phd"),
   /** 狀態 of an application, or of a posting that has none yet (it then gets its row). */
   pipelineStatus: (b: { url: string; row?: number; company: string; title: string; city: string; country: string; type: string; status: string; from?: string }) =>

@@ -145,3 +145,27 @@ export interface PhdList {
   /** Day of the newest report; "" = no report found. */
   date: string;
 }
+
+/** A mail that asks the candidate to fill in another form (form_mail.py). */
+export interface FormMail {
+  /** Gmail message id. */
+  id: string;
+  /** "2027-01-01T13:40" */
+  date: string;
+  subject: string;
+  company: string;
+  title: string;
+  /** Dashboard application key; null = no application found for it. */
+  jd: string | null;
+  status: string;
+  /** Only an address on a known recruiting or form service; "" = open the mail. */
+  link: string;
+  /** When the candidate marked it as filled in. */
+  done: string | null;
+}
+
+export interface FormMailList {
+  /** Last time the mailbox was read; null = never. */
+  checked: string | null;
+  items: FormMail[];
+}

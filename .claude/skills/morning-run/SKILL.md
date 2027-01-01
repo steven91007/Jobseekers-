@@ -162,6 +162,14 @@ identical inputs.
   fixtures are in-sample for both arms: the regex was built on them, and Jev's ack and invitation
   wordings were revised (v2) on them. The real-mail run is still pending; see the report.
 
+### Forms asked for by mail (separate job, 00:30 daily)
+
+`python3 .claude/skills/morning-run/scripts/form_mail.py scan [--days 14] [--dry]` finds mails that ask the candidate to fill in
+another form ("we want to ask you a few more questions … complete the form") and keeps them in
+`data/morning/form_requests.json` (gitignored). The 職缺 page shows them under 待補填表單 with the form link, 表單問答 and
+標記已完成 (`form_mail.py done ID [--undo]`); its 檢查信箱 button scans the last 3 days. Gmail is read only, regex only (nothing goes
+to Jev), links only on known recruiting / form services. A form is never opened, filled or sent, and no 狀態 changes.
+
 ### 3 · Calendar (read-only)
 
 `python3 $M calendar --google`. This is `GET calendar/v3/calendars/primary/events`, today to +7 days,
