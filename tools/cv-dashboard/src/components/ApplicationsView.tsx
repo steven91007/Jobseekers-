@@ -83,19 +83,19 @@ export function ApplicationsView() {
     <>
       <div className="page-head">
         <div>
-          <h1>Applications</h1>
-          <div className="muted">Tailored CVs recorded in the library DB. Pick one to see its library items and JD keyword coverage.</div>
+          <h1>履歷</h1>
+          <div className="muted">每個職缺的客製履歷。點一份看關鍵字覆蓋、審稿分數和投遞狀態。</div>
         </div>
         {rows && (
           <div className="muted">
-            {country ? `${sorted.length} of ${rows.length}` : rows.length} applications
+            {country ? `${sorted.length} / ${rows.length}` : rows.length} 份
           </div>
         )}
       </div>
       {rows && countries.length > 1 && (
-        <div className="country-filter" role="group" aria-label="Filter by country">
+        <div className="country-filter" role="group" aria-label="依國家篩選">
           <button className={country === "" ? "chip active" : "chip"} aria-pressed={country === ""} onClick={() => pickCountry("")}>
-            All <span className="muted">{rows.length}</span>
+            全部 <span className="muted">{rows.length}</span>
           </button>
           {countries.map(([c, n]) => (
             <button key={c} className={country === c ? "chip active" : "chip"} aria-pressed={country === c} onClick={() => pickCountry(c)}>
@@ -104,10 +104,10 @@ export function ApplicationsView() {
           ))}
         </div>
       )}
-      {error && <div className="error">Could not load applications: {error}</div>}
+      {error && <div className="error">無法載入履歷清單:{error}</div>}
       <div className="panel table-wrap">
         {!rows && !error ? (
-          <div className="loading">Loading…</div>
+          <div className="loading">載入中…</div>
         ) : (
           <table className="apps">
             <thead>

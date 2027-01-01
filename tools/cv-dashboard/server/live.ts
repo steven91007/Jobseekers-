@@ -37,7 +37,7 @@ export class LiveError extends Error {
 type CdpMsg = { id?: number; method?: string; params?: Record<string, any>; result?: any; error?: { message: string } };
 
 /** Minimal CDP client on one page target (same shape as scripts/apply-submit.mjs). */
-class Cdp {
+export class Cdp {
   private id = 0;
   private pending = new Map<number, { res: (v: any) => void; rej: (e: Error) => void }>();
   private listeners = new Set<(m: CdpMsg) => void>();
@@ -106,7 +106,7 @@ interface RawTarget {
   webSocketDebuggerUrl?: string;
 }
 
-async function listTargets(): Promise<RawTarget[]> {
+export async function listTargets(): Promise<RawTarget[]> {
   try {
     const r = await fetch(`${CDP_ENDPOINT}/json/list`, { signal: AbortSignal.timeout(3000) });
     return ((await r.json()) as RawTarget[]).filter((t) => t.type === "page" && !t.url.startsWith("devtools://"));
@@ -115,7 +115,7 @@ async function listTargets(): Promise<RawTarget[]> {
   }
 }
 
-const sameDoc = (a: string, b: string) => {
+export const sameDoc = (a: string, b: string) => {
   try {
     const x = new URL(a), y = new URL(b);
     return x.origin === y.origin && x.pathname.replace(/\/$/, "") === y.pathname.replace(/\/$/, "");

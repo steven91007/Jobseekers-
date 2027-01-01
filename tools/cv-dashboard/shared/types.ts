@@ -366,7 +366,7 @@ export interface CvLineChange {
   new: string | null;
 }
 
-export type RunMode = "edit" | "apply" | "answers";
+export type RunMode = "edit" | "apply" | "answers" | "letter";
 
 export interface ClaudeRun {
   id: string;
@@ -483,7 +483,8 @@ export interface ApplyStatusFile {
 export interface ApplyField {
   label: string;
   value: string;
-  source: "profile" | "answers" | "generated" | "inferred" | "blank";
+  /** you / ai: answered on the web page after the fill run. */
+  source: "profile" | "answers" | "generated" | "inferred" | "blank" | "you" | "ai";
   required?: boolean;
   /** Changed by the candidate in the Apply status panel; re-written into the page before Submit. */
   edited?: boolean;
@@ -503,6 +504,8 @@ export interface ApplyInfo {
     source: "existing" | "generated" | "none";
     dir?: string;
     pdf: string | null;
+    /** Written for this very job; false = the newest letter to the same company. */
+    own?: boolean;
     scored?: boolean;
     uploaded?: boolean | null;
     pasted?: boolean | null;

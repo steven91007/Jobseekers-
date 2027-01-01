@@ -52,6 +52,23 @@ type SheetResult = Record<string, unknown>;
  * exit ≠ 0 = error with "Sheet error: …" on stderr). `--live` only with PIPELINE_SHEET_LIVE=1.
  */
 export async function sheetAction(action: string, extra: Record<string, unknown> = {}): Promise<SheetResult> {
+  if (action.endsWith("_list")) {
+    await Promise.allSettled(writes); // a read never misses an edit that is still being written
+    return runAction(action, extra);
+  }
+  const w = runAction(action, extra);
+  writes.add(w);
+  try {
+    return await w;
+  } finally {
+    writes.delete(w);
+    edited();
+  }
+}
+
+const writes = new Set<Promise<unknown>>();
+
+async function runAction(action: string, extra: Record<string, unknown>): Promise<SheetResult> {
   requireSheet();
   const argv = ["-I", PUSH_TO_SHEET, "--action", action, "-", ...(live() ? ["--live"] : [])];
   const { code, stdout, stderr } = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
@@ -117,12 +134,12 @@ function rows<T>(r: SheetResult, key = "rows"): T[] {
 
 export async function dailyList(): Promise<PipelineList<DailyRow>> {
   const r = await sheetAction("pipeline_list", { all: true });
-  // Same rule as the Sheet (daily_pipeline.py show_score): low scores are not shown, unless the candidate said 是.
+  // Same rule as the Sheet (daily_pipeline.py show_score): low scores are not shown, unless a CV is still to be made.
   const least = Number(process.env.PIPELINE_SHOW_SCORE || 7);
   const sinceEnv = process.env.PIPELINE_SHOW_SINCE || "2026-12-01";
   const since = sinceEnv === "0" ? "" : sinceEnv;
   const shown = rows<DailyRow>(r).filter(
-    (x) => (typeof x.score !== "number" || x.score >= least || x.decision === "是") && !(x.date && x.date < since),
+    (x) => (typeof x.score !== "number" || x.score >= least || (x.decision === "是" && x.state === "待決定")) && !(x.date && x.date < since),
   );
   return { rows: shown, sheetUrl: sheetUrl() };
 }
@@ -154,6 +171,48 @@ export async function submissionsList(): Promise<PipelineList<SubmissionRow>> {
   }
   const out = rows<Omit<SubmissionRow, "jd">>(r).map((s) => ({ ...s, jd: resolveSubmissionJd(String(s.app_dir ?? ""), recs) }));
   return { rows: out, sheetUrl: sheetUrl() };
+}
+
+// ---------------------------------------------------------------- last lists (a Sheet read takes 3–10 s)
+
+const LISTS = { daily: dailyList, interest: interestList, submissions: submissionsList };
+export type ListName = keyof typeof LISTS;
+type AnyList = PipelineList<unknown> & { stale?: boolean };
+const last = new Map<ListName, AnyList>();
+const loading = new Map<ListName, Promise<AnyList>>();
+let edits = 0;
+
+/** A write through this server: the kept lists are old. The live server reads them again in the background. */
+function edited(): void {
+  edits++;
+  const had = [...last.keys()];
+  last.clear();
+  loading.clear();
+  if (live()) for (const n of had) void list(n).catch(() => undefined);
+}
+
+/** cached: the last list at once, marked stale (the page then asks again without it); else a fresh read. */
+export function list(name: ListName, cached = false): Promise<AnyList> {
+  const kept = last.get(name);
+  if (cached && kept) return Promise.resolve({ ...kept, stale: true });
+  const running = loading.get(name);
+  if (running) return running;
+  const at = edits;
+  const p: Promise<AnyList> = (LISTS[name]() as Promise<AnyList>)
+    .then((r) => {
+      if (at === edits) last.set(name, r);
+      return r;
+    })
+    .finally(() => {
+      if (loading.get(name) === p) loading.delete(name);
+    });
+  loading.set(name, p);
+  return p;
+}
+
+/** At the start of the live server, so the first visit does not wait. */
+export function warmLists(): void {
+  if (live()) for (const n of Object.keys(LISTS) as ListName[]) void list(n).catch(() => undefined);
 }
 
 async function updateDaily(row: Record<string, unknown>): Promise<{ url: string; row: number }> {
