@@ -9,6 +9,7 @@ import { FormMailPanel } from "./FormMailPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { LetterButton, MakeCvButton, useMakeJobs } from "./MakeButtons";
 import { LinkOrText, NoteEdit, ReferralList, SubmissionApply, Updating, errText, referralTone, sheetLink, statusTone, typeTone, useList } from "./pipelineBits";
+import { STATUS_CHANGED, TODO_CHANGED, changed } from "./TodoBell";
 import { Badge, Modal, scoreColor } from "./ui";
 
 const REGIONS: { id: Region; label: string; hint: string }[] = [
@@ -361,6 +362,10 @@ const loadPhd = async () => ({ ...(await api.pipelinePhd()), sheetUrl: null });
 export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string) => void }) {
   const [reloadKey, setReloadKey] = useState(0);
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
+  useEffect(() => {
+    window.addEventListener(STATUS_CHANGED, refresh);
+    return () => window.removeEventListener(STATUS_CHANGED, refresh);
+  }, [refresh]);
   const subs = useList(api.pipelineSubmissions, reloadKey);
   const daily = useList(api.pipelineDaily, reloadKey);
   const interest = useList(api.pipelineInterest, reloadKey);
@@ -429,6 +434,7 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
   const onStatus = (j: Job, status: string) => {
     if (j.sub) subs.setData((d) => (d ? { ...d, rows: d.rows.map((r) => (r.row === j.sub!.row ? { ...r, status } : r)) } : d));
     else refresh();
+    changed(TODO_CHANGED);
     setTimeout(loadHistory, 15_000); // the database follows the Sheet a few seconds later
   };
   const onNote = async (url: string, note: string) => {

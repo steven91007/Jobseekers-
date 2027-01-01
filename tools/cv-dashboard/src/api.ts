@@ -19,6 +19,7 @@ import type {
 import type { LiveInput, LiveTab } from "../shared/live";
 import type { DailyRow, Decision, FormMailList, InterestAppendResult, InterestRow, MakeJob, PhdList, PipelineList, SubmissionRow } from "../shared/pipeline";
 import type { Interview, TrackerDump } from "../shared/report";
+import type { TodoList } from "../shared/todo";
 import type { FormMemory, FormSuggestResult, FormView } from "../shared/form";
 
 export class ApiError extends Error {
@@ -118,6 +119,7 @@ export const api = {
   pipelineDaily: (cached = false) => request<PipelineList<DailyRow>>(`/api/pipeline/daily${cached ? "?cached=1" : ""}`),
   pipelineInterest: (cached = false) => request<PipelineList<InterestRow>>(`/api/pipeline/interest${cached ? "?cached=1" : ""}`),
   pipelineSubmissions: (cached = false) => request<PipelineList<SubmissionRow>>(`/api/pipeline/submissions${cached ? "?cached=1" : ""}`),
+  todo: () => request<TodoList>("/api/pipeline/todo"),
   /** Mails that ask for another form; scan reads the last days of Gmail (up to a minute). */
   formMail: () => request<FormMailList>("/api/pipeline/form-mail"),
   formMailScan: () => request<FormMailList>("/api/pipeline/form-mail/scan", post({})),

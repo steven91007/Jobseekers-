@@ -146,10 +146,15 @@ export interface PhdList {
   date: string;
 }
 
-/** A mail that asks the candidate to fill in another form (form_mail.py). */
+/** Something that waits for the candidate (form_mail.py): a mail, or an interview of the next 7 days. */
 export interface FormMail {
-  /** Gmail message id. */
+  /** Gmail message id, or cal… for an interview. */
   id: string;
+  /** form: asks for another form · mail: needs a look (see what) · ack: the company has the application · interview. */
+  kind?: "form" | "mail" | "ack" | "interview";
+  what?: string;
+  /** The posting, to find its 投遞表單 row. */
+  url?: string;
   /** "2027-01-01T13:40" */
   date: string;
   subject: string;
@@ -168,4 +173,6 @@ export interface FormMailList {
   /** Last time the mailbox was read; null = never. */
   checked: string | null;
   items: FormMail[];
+  /** Applications without an answer for more than 10 days (and up to 45). */
+  followups?: number;
 }

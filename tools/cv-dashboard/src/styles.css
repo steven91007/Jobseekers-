@@ -150,7 +150,7 @@ kbd {
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 21; /* the bell's menu over the 更新中 note */
   display: flex;
   align-items: center;
   gap: 16px;
@@ -829,3 +829,17 @@ table.plain { width: 100%; border-collapse: collapse; font-size: 13px; }
 .form-mail-item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--border); }
 .form-mail-text { flex: 1 1 260px; min-width: 0; display: grid; line-height: 1.4; overflow-wrap: anywhere; }
 .form-mail .error { margin: 0 14px 10px; }
+
+/* the bell: what waits for the candidate */
+.bell { position: relative; flex: none; }
+.bell-btn { position: relative; display: grid; place-items: center; width: 40px; height: 36px; padding: 0; }
+.bell-n { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; background: var(--bad); color: var(--surface); }
+.bell-n.zero { background: var(--surface-2); color: var(--muted); }
+.bell-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; width: min(420px, calc(100vw - 28px)); max-height: calc(100dvh - 150px); overflow-y: auto; }
+.bell-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-size: 13.5px; }
+.bell-head .btn-sm { margin-left: auto; }
+.bell-item { display: grid; gap: 2px; padding: 12px 14px; border-top: 1px solid var(--border); line-height: 1.45; overflow-wrap: anywhere; }
+.bell-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.bell-undo { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bell-empty, .bell-foot { margin: 0; padding: 12px 14px; border-top: 1px solid var(--border); font-size: 13px; }
+.bell-menu .error { margin: 0 14px 10px; }

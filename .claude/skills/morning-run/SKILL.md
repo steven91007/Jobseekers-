@@ -170,6 +170,11 @@ another form ("we want to ask you a few more questions … complete the form") a
 標記已完成 (`form_mail.py done ID [--undo]`); its 檢查信箱 button scans the last 3 days. Gmail is read only, regex only (nothing goes
 to Jev), links only on known recruiting / form services. A form is never opened, filled or sent, and no 狀態 changes.
 
+The same scan feeds the **bell** at the top right of the dashboard (`shared/todo.ts`; the number = things to do): interviews of the
+next 7 days, forms, mails about open applications that need a look (offer, invitation, request, rejection, anything from a
+company that is interviewing) and applications a company answered while the Sheet still says 準備中. Follow-ups due are only
+mentioned below the list, not counted.
+
 ### 3 · Calendar (read-only)
 
 `python3 $M calendar --google`. This is `GET calendar/v3/calendars/primary/events`, today to +7 days,

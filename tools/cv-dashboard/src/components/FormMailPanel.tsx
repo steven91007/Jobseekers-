@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { Job } from "../../shared/jobs";
 import type { FormMail, FormMailList } from "../../shared/pipeline";
 import { api } from "../api";
+import { TODO_CHANGED, changed } from "./TodoBell";
 import { SubmissionApply, errText } from "./pipelineBits";
 
 const when = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))} ${iso.slice(11, 16)}`;
@@ -14,7 +15,10 @@ export function FormMailPanel({ jobs, onOpenRun }: { jobs: Job[]; onOpenRun?: (j
   const [err, setErr] = useState<string | null>(null);
   const [marked, setMarked] = useState<FormMail | null>(null);
   useEffect(() => {
-    api.formMail().then(setList, (e) => setErr(errText(e)));
+    const load = () => void api.formMail().then(setList, (e) => setErr(errText(e)));
+    load();
+    window.addEventListener(TODO_CHANGED, load);
+    return () => window.removeEventListener(TODO_CHANGED, load);
   }, []);
   const act = async (name: string, f: () => Promise<FormMailList>, after?: () => void) => {
     setBusy(name);
@@ -22,6 +26,7 @@ export function FormMailPanel({ jobs, onOpenRun }: { jobs: Job[]; onOpenRun?: (j
     try {
       setList(await f());
       after?.();
+      changed(TODO_CHANGED);
     } catch (e) {
       setErr(errText(e));
     } finally {
@@ -29,7 +34,7 @@ export function FormMailPanel({ jobs, onOpenRun }: { jobs: Job[]; onOpenRun?: (j
     }
   };
   const ended = (m: FormMail) => m.jd !== null && jobs.some((j) => j.sub?.jd === m.jd && j.stage === "closed");
-  const open = (list?.items ?? []).filter((m) => !m.done && !ended(m));
+  const open = (list?.items ?? []).filter((m) => (m.kind ?? "form") === "form" && !m.done && !ended(m));
   return (
     <section className={`form-mail panel${open.length ? " waiting" : ""}`} aria-label="待補填表單">
       <div className="form-mail-bar">

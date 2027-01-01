@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Mails that ask the candidate to fill in another form ("we want to ask you a few more questions … complete the form").
+"""What waits for the candidate: mails that ask for another form ("we want to ask you a few more questions … complete the
+form"), other company mails that need a look, and the interviews of the next 7 days.
 
-    python3 form_mail.py scan [--days 14] [--dry]   # read Gmail (GET only), update the list, print it as JSON
-    python3 form_mail.py done ID [--undo]           # the candidate filled it in (ID = Gmail message id)
+    python3 form_mail.py scan [--days 14] [--dry]   # read Gmail + Calendar (GET only), update the list, print it as JSON
+    python3 form_mail.py done ID [--undo]           # the candidate filled it in (ID = Gmail message id, or cal… for an interview)
 
-The list is data/morning/form_requests.json (gitignored, chmod 600; env FORM_MAIL_FILE); the 職缺 page of the CV dashboard
-shows it. Runs every day at 00:30 (launchd job `forms`) and from the page's 檢查信箱 button. Regex only: no mail text goes to
+The list is data/morning/form_requests.json (gitignored, chmod 600; env FORM_MAIL_FILE); the 職缺 page (forms) and
+the bell (everything) of the CV dashboard show it. Runs every day at 00:30 (launchd job `forms`) and from the page's 檢查信箱 button. Regex only: no mail text goes to
 another service or into the list. A form is never opened, filled or submitted, and no 狀態 changes.
 """
 from __future__ import annotations
@@ -14,6 +15,7 @@ import argparse
 import base64
 import datetime as dt
 import fcntl
+import hashlib
 import html
 import json
 import os
@@ -25,7 +27,8 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import morning as M  # noqa: E402
 
-KEEP_DAYS = 90
+KEEP_DAYS = {"form": 90, "mail": 21, "ack": 21}
+RATE_RE = re.compile(r"rate your|feedback|survey|問卷|滿意度", re.I)
 # An "if you have any further questions" line must not match: the questions have to be ours to answer.
 FORM_RE = re.compile(
     r"ask you (a few|a couple( of)?|some|several|additional|more|further|the following)\b[^.?!]{0,30}questions?|"
@@ -127,33 +130,80 @@ def find(mails: list[dict], rows: list[dict], apps: list[dict], doms: list[str],
         named = [a for a in same if M.clean_title(a["title"]) == M.clean_title(hit.get("title"))]
         app = named[0] if named else same[0] if len(same) == 1 else None
         sender = re.sub(r"<.*?>|\"", "", mp["from"]).strip()
-        out.append({"id": m["id"], "date": str(m.get("date") or "")[:16], "subject": m.get("subject") or "",
+        out.append({"id": m["id"], "kind": "form", "url": (hit.get("url") or "") if hit else "", "date": str(m.get("date") or "")[:16], "subject": m.get("subject") or "",
                     "company": hit["company"] if hit else sender, "title": (hit.get("title") or "") if hit else "",
                     "jd": app["jd"] if app else None, "status": (hit.get("status") or "") if hit else "",
                     "link": form_link(raw_text(payload or full(m["id"])), doms)})
     return out
 
 
+def company_mails(kept: list[dict], rows: list[dict]) -> list[dict]:
+    """Of the mails morning.inbox() kept, those about an open application the candidate has to read: what = offer | interview |
+    rejection | request | reply (anything else from a company that is interviewing). kind "ack": the company has the application,
+    but the Sheet still says 準備中."""
+    url = {(r["tab"], r["row"]): r.get("url") or "" for r in rows}
+    out = []
+    for m in kept:
+        status = m["status"] or ""
+        if not m["company"] or "拒絕" in status or "關閉" in status or m["kind"] == "message" or RATE_RE.search(m["subject"] or ""):
+            continue
+        kind, what = "mail", m["kind"]
+        if what == "ack":
+            if status not in ("", "準備中"):
+                continue
+            kind = "ack"
+        elif what in ("other", "review"):
+            if "面試" not in status:
+                continue
+            what = "reply"
+        out.append({"id": m["id"], "kind": kind, "what": what, "date": "", "subject": m["subject"] or "", "company": m["company"],
+                    "title": m["title"] or "", "jd": m["jd"], "status": status, "link": "", "url": url.get((m["tab"], m["row"]), "")})
+    return out
+
+
+def interviews(events: list[dict], today: dt.date, rows: list[dict], con) -> list[dict]:
+    out = []
+    for e in events:
+        c = M.calendar([e], today, rows, con)
+        for x in c["today"] + c["week"]:
+            start = M.to_dt(e["start"]).isoformat()[:16]
+            out.append({"id": "cal" + hashlib.sha1(f"{start}{x['summary']}".encode()).hexdigest()[:16], "kind": "interview", "date": start,
+                        "subject": x["summary"] or "", "company": x["company"] or x["summary"] or "", "title": "", "jd": x["jd"],
+                        "status": "", "link": "", "url": ""})
+    return out
+
+
 def merge(old: dict, found: list[dict], now: dt.datetime) -> dict:
     """New mails are added; what the candidate marked stays."""
-    items = {x["id"]: x for x in old.get("items", [])}
+    items = {x["id"]: {"kind": "form", **x} for x in old.get("items", []) if x.get("kind") != "interview"}
+    past = {x["id"]: x.get("done") for x in old.get("items", [])}   # the calendar is read whole: a moved interview goes
     for f in found:
-        items[f["id"]] = {**f, "done": items.get(f["id"], {}).get("done")}
-    oldest = (now - dt.timedelta(days=KEEP_DAYS)).date().isoformat()
-    kept = [x for x in items.values() if x["date"][:10] >= oldest]
+        items[f["id"]] = {**f, "done": past.get(f["id"])}
+    oldest = {k: (now - dt.timedelta(days=d)).date().isoformat() for k, d in KEEP_DAYS.items()}
+    kept = [x for x in items.values() if x["date"][:10] >= oldest.get(x["kind"], "")]
     return {"checked": now.isoformat(timespec="seconds"), "items": sorted(kept, key=lambda x: x["date"], reverse=True)}
 
 
 def scan(days: int, dry: bool) -> dict:
     now = dt.datetime.now(M.TZ)
-    rows, apps = M.tracker_rows(), M.applications(M.ro_connect())
+    con = M.ro_connect()
+    rows, apps = M.tracker_rows(), M.applications(con)
     http = M.google_http("gmail")
     full = lambda i: http.request("GET", f"{M.GMAIL}/{i}?format=full").get("payload", {})
-    found = find(M.fetch_gmail(now.date() - dt.timedelta(days=days), rows), rows, apps, M.ats_domains(), full)
+    mails = M.fetch_gmail(now.date() - dt.timedelta(days=days), rows)
+    found = find(mails, rows, apps, M.ats_domains(), full)
+    kept, forms, when = M.inbox(mails, rows, con), {x["id"] for x in found}, {m["id"]: m["date"][:16] for m in mails}
+    found += [{**x, "date": when[x["id"]]} for x in company_mails(kept, rows) if x["id"] not in forms]
+    try:
+        found += interviews(M.fetch_calendar(now.date()), now.date(), rows, con)
+    except Exception as e:  # the mails still count; the interviews known so far stay
+        print(f"行事曆沒有讀到:{str(e)[:200]}", file=sys.stderr)
+        found += [x for x in load(store_path())["items"] if x.get("kind") == "interview"]
+    extra = {"followups": len(M.followups(now.date(), rows, con)["due"])}
     if dry:
-        return merge({}, found, now)
+        return {**merge({}, found, now), **extra}
     with Locked() as p:
-        data = merge(load(p), found, now)
+        data = {**merge(load(p), found, now), **extra}
         save(p, data)
     return data
 

@@ -3,9 +3,10 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { FormMailList } from "../shared/pipeline.js";
+import type { FormMailList, SubmissionRow } from "../shared/pipeline.js";
+import { todos, type TodoList } from "../shared/todo.js";
 import { PYTHON, REPO_ROOT } from "./config.js";
-import { NOT_LIVE_MESSAGE, PipelineError } from "./pipeline.js";
+import { NOT_LIVE_MESSAGE, PipelineError, list } from "./pipeline.js";
 
 const SCRIPT = path.join(REPO_ROOT, ".claude", "skills", "morning-run", "scripts", "form_mail.py");
 const listFile = () => process.env.FORM_MAIL_FILE ?? path.join(REPO_ROOT, "data", "morning", "form_requests.json");
@@ -18,6 +19,12 @@ export function formMail(): FormMailList {
   } catch {
     throw new PipelineError(502, "待補填表單的清單讀不出來");
   }
+}
+
+/** The bell. Without the Sheet the kept statuses are used: a mail is still shown. */
+export async function todoList(): Promise<TodoList> {
+  const subs = await list("submissions", true).then((l) => l.rows as SubmissionRow[], () => []);
+  return todos(formMail(), subs, new Date().toLocaleString("sv-SE").replace(" ", "T").slice(0, 16));
 }
 
 function run(args: string[]): Promise<FormMailList> {

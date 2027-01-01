@@ -6,6 +6,7 @@ import { ReportView } from "./components/ReportView";
 import { PipelineView } from "./components/PipelineView";
 import { CvView } from "./components/CvView";
 import { MockView } from "./components/MockView";
+import { TodoBell } from "./components/TodoBell";
 import { ClaudeDrawer, type DrawerState } from "./components/ClaudeDrawer";
 import { api } from "./api";
 
@@ -137,6 +138,7 @@ export function App() {
         <button className="btn-sm btn-ghost" onClick={cycleTheme} title="切換外觀:自動 → 淺色 → 深色" aria-label={`外觀:${theme}`}>
           {theme === "system" ? "◐ 自動" : theme === "light" ? "☀ 淺色" : "☾ 深色"}
         </button>
+        <TodoBell />
       </header>
       <main>
         {route.name === "home" ? (
