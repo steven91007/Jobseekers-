@@ -16,7 +16,7 @@ were already scored. Only title, date and JD text decide here; German is judged 
 
     python3 indeed.py [--hours 168]          # search and list; writes nothing to the Sheet ("查 Indeed")
     python3 indeed.py --write 1,3 --live     # score jobs 1 and 3 of the last list and add them to 每日職缺
-The daily run searches once a week (due()). PIPELINE_INDEED=0 turns the source off in daily_pipeline.py, =daily searches every day; PIPELINE_INDEED_MODEL and PIPELINE_INDEED_MAX (25 jobs, plus 5 for Australia) tune it.
+The daily run searches once a week (due()). PIPELINE_INDEED=0 turns the source off in daily_pipeline.py, =daily searches every day; PIPELINE_INDEED_MODEL and PIPELINE_INDEED_MAX (25 jobs, plus 5 each for Australia, Abu Dhabi and Dubai) tune it.
 """
 import argparse
 import datetime as dt
@@ -47,6 +47,8 @@ GROUPS = {
     "other": [("AI Engineer", "Amsterdam", "NL"), ("Python Backend Engineer", "Netherlands", "NL"), ("AI Engineer", "Dublin", "IE"),
               ("Python Engineer", "Dublin", "IE"), ("AI Engineer", "London", "GB"), ("Python Backend Engineer", "London", "GB")],
     "au": [("AI Engineer", "Sydney", "AU"), ("AI Engineer", "Melbourne", "AU"), ("Python Backend Engineer", "Australia", "AU")],
+    "ae": [("AI Engineer", "Abu Dhabi", "AE"), ("Python Backend Engineer", "Abu Dhabi", "AE"),
+           ("AI Engineer", "Dubai", "AE"), ("Python Backend Engineer", "Dubai", "AE")],
 }
 MAX_DETAILS = 14  # per session
 TIMEOUT = 300
@@ -159,6 +161,11 @@ def needs_dutch(text):
     return len(words) > 50 and sum(w in ("het", "een", "van", "voor", "wij", "jij", "zijn", "onze", "naar", "ook") for w in words) > len(words) * 0.06
 
 
+def country_of(j):
+    """By the country that was searched; in the Emirates only Abu Dhabi and Dubai count, and Indeed also lists the towns around it."""
+    return careers.country_of(j["location"], j["cc"])
+
+
 def to_job(j):
     """A parsed job that passed title and date → a job, or the reason it is dropped (str)."""
     text = j["text"][:careers.JD_LIMIT]
@@ -173,7 +180,7 @@ def to_job(j):
     remote = bool(REMOTE.search(j["location"]))
     city = "" if remote else re.sub(r"\s+\d+$", "", j["location"].split(",")[0].strip())
     return {"company": j["company"], "title": j["title"], "url": j["url"], "city": city.title() if city.isupper() else city,
-            "country": careers.CODES[j["cc"]], "mode": "Remote" if remote else "未註明", "posted": j["posted"], "linkedin_url": "",
+            "country": country_of(j), "mode": "Remote" if remote else "未註明", "posted": j["posted"], "linkedin_url": "",
             "indeed_url": j["url"], "jd": score_jobs.jd_text(text, posted=j["posted"]), "jd_source": "original", "source": "indeed"}
 
 
@@ -225,8 +232,10 @@ def search(hours=48, known=(), cap=None, runner=run_session, log=print, sleep=ti
             unique[key(j)] = j
     found, reasons = [], {}
     for k, j in unique.items():
-        if not j["company"] or not re.match(r"https://", j["url"]) or j["cc"] not in careers.CODES:
+        if not j["company"] or not re.match(r"https://", j["url"]) or not (j["cc"] in careers.CODES or j["cc"] == "ae"):
             r = "資料不完整"
+        elif not country_of(j):
+            r = "地點"
         elif not freehire.title_ok(j["title"]):
             r = "職稱"
         elif j["posted"] < since:

@@ -270,7 +270,7 @@ Language: a job that needs German (any level, or a JD written in German that doe
 or language skills word for word, with the heading it sits under, and copy those sentences into "jd" unchanged. A
 fetch summary can turn "Fluent in German and English" into "German is a plus", so never paraphrase them.
 End your final message with ONE fenced ```json block:
-{{"jobs": [{{"company": "", "title": "", "url": "", "city": "", "country": "德國|荷蘭|英國|愛爾蘭|澳洲", "mode": "Hybrid|Remote|On-site|未註明",
+{{"jobs": [{{"company": "", "title": "", "url": "", "city": "", "country": "德國|荷蘭|英國|愛爾蘭|澳洲|阿聯酋", "mode": "Hybrid|Remote|On-site|未註明",
 "posted": "YYYY-MM-DD", "linkedin_url": "", "jd": ""}}], "skipped": [{{"company": "", "title": "", "reason": ""}}],
 "sources": ["url", …]}}"""
 
@@ -444,6 +444,7 @@ CITY_WORDS = {"berlin", "munich", "münchen", "hamburg", "frankfurt", "cologne",
               "dresden", "nuremberg", "nürnberg", "hannover", "amsterdam", "rotterdam", "eindhoven", "utrecht", "the", "hague",
               "london", "manchester", "edinburgh", "glasgow", "cambridge", "bristol", "dublin", "cork", "galway", "remote",
               "sydney", "melbourne", "brisbane", "perth", "adelaide", "canberra", "australia",
+              "abu", "dhabi", "dubai", "uae",
               "germany", "deutschland", "netherlands", "uk", "ireland", "hybrid", "onsite", "m", "w", "d", "f", "x", "gn", "all",
               "genders", "mwd", "fmd", "mfd", "wmd", "fmx"}
 

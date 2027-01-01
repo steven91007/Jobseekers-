@@ -75,6 +75,8 @@ describe("mergeJobs", () => {
 
   it("countries and addresses", () => {
     expect(countryOf({ country: "Germany" })).toBe("德國");
+    expect(countryOf({ country: "United Arab Emirates", city: "Abu Dhabi" })).toBe("阿聯酋");
+    expect(countryOf({ country: "", city: "Dubai" })).toBe("阿聯酋");
     expect(countryOf({ country: "Remote", city: "台北市" })).toBe("台灣");
     expect(countryOf({ country: "未註明" })).toBe("");
     expect(urlKey("https://www.x.com/job/?id=5&utm_source=a&jobsource=b")).toBe("x.com/job?id=5");

@@ -25,7 +25,7 @@ export interface Job {
 
 const COUNTRY_ZH: Record<string, string> = {
   taiwan: "台灣", 臺灣: "台灣", germany: "德國", "united kingdom": "英國", uk: "英國", netherlands: "荷蘭", "the netherlands": "荷蘭", ireland: "愛爾蘭",
-  australia: "澳洲", "united states": "美國", usa: "美國", canada: "加拿大", 未註明: "",
+  australia: "澳洲", "united arab emirates": "阿聯酋", uae: "阿聯酋", "united states": "美國", usa: "美國", canada: "加拿大", 未註明: "",
 };
 const TAIWAN = /taiwan|taipei|hsinchu|taichung|tainan|kaohsiung|taoyuan|台灣|臺灣|[台臺][北中南東]|新[北竹]|高雄|桃園|基隆|苗栗|彰化|雲林|嘉義|屏東|宜蘭|花蓮|南投/i;
 const TAIWAN_SITE = /^https?:\/\/(?:[\w-]+\.)*(?:104\.com\.tw|1111\.com\.tw|cake\.me|cakeresume\.com|yourator\.co)\//i;
@@ -41,6 +41,7 @@ const PLACES: [string, RegExp][] = [
   ["英國", /\bUK\b|united kingdom|england|英國|london|倫敦|manchester|cambridge/i],
   ["愛爾蘭", /ireland|愛爾蘭|dublin|都柏林/i],
   ["澳洲", /australia|澳洲|sydney|melbourne|雪梨|墨爾本/i],
+  ["阿聯酋", /\bUAE\b|united arab emirates|阿聯酋|abu[ -]?dhabi|阿布達比|阿布扎比|dubai|杜拜/i],
   ["捷克", /czech|捷克|prague|布拉格/i],
 ];
 const placeIn = (text: string) => PLACES.find(([, re]) => re.test(text))?.[0] ?? "";

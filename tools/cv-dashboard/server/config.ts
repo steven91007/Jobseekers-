@@ -37,7 +37,7 @@ export function resolveAppDir(dir: string): string {
 const COUNTRY_ALIASES: Record<string, string> = {
   tw: "Taiwan", 台灣: "Taiwan", 臺灣: "Taiwan", "taiwan (r.o.c.)": "Taiwan", uk: "United Kingdom", "great britain": "United Kingdom",
   england: "United Kingdom", de: "Germany", deutschland: "Germany", nl: "Netherlands", "the netherlands": "Netherlands",
-  ie: "Ireland", czechia: "Czech Republic",
+  ie: "Ireland", uae: "United Arab Emirates", 阿聯酋: "United Arab Emirates", czechia: "Czech Republic",
 };
 
 /** Country folder under cv/applications and cv/cover_letters (= library_db.country_dir): "United Kingdom" → "United-Kingdom". */

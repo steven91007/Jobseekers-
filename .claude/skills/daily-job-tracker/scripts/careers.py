@@ -10,10 +10,10 @@ Workday slugs are "tenant.wdN/Site". Set "enabled": false to stop following one.
 archived JDs, past runs and the last 30 days of freehire results; it never changes an entry that is already there. Repost agencies (REPOSTERS) are added
 disabled.
 
-Same rules as the skill: DE / NL / IE / GB / AU, no Staff / Lead / Principal / Manager titles, jobs of the last N hours. A JD
+Same rules as the skill: DE / NL / IE / GB / AU / Abu Dhabi and Dubai, no Staff / Lead / Principal / Manager titles, jobs of the last N hours. A JD
 written in German that never mentions English is dropped here; every other language decision stays with german_gate.py.
 At most PIPELINE_CAREERS_MAX (25) jobs a day reach scoring: Germany first, at most 3 titles per company, newest first;
-Australia has 5 places of its own (freehire.OWN_PLACES).
+Australia, Abu Dhabi and Dubai have 5 places each of their own (freehire.OWN_PLACES).
 Jobs already tracked are removed before the cap, so what is over the cap today can still come tomorrow.
 
     python3 careers.py --discover                  # build / extend the company list
@@ -49,7 +49,7 @@ MAX_DETAILS = 15  # detail requests per board and run (SmartRecruiters, Personio
 PER_COMPANY = 3
 JD_LIMIT = freehire.JD_LIMIT
 title_ok, OUR_JD = freehire.title_ok, freehire.OUR_JD  # one title rule for both sources
-PRIORITY = ["德國", "荷蘭", "愛爾蘭", "英國", "澳洲"]
+PRIORITY = ["德國", "荷蘭", "愛爾蘭", "英國", "澳洲", "阿聯酋"]
 WORKDAY_QUERIES = ["python", "machine learning", "AI engineer"]
 REPOSTERS = {"jobgether", "bjakcareer", "true-talent-solutions-partners"}  # other companies' jobs, or one ad in many countries
 
@@ -126,9 +126,18 @@ CITY_WORDS = [
     ("愛爾蘭", r"dublin|galway|limerick|\bcork\b"),
     ("英國", r"london|manchester|edinburgh|glasgow|cambridge|oxford|bristol|leeds|birmingham|belfast|cardiff|liverpool|sheffield"),
     ("澳洲", r"sydney|melbourne|brisbane|perth|adelaide|canberra|hobart|gold coast"),
+    ("阿聯酋", r"abu[ -]?dhabi|masdar city|yas island|al maryah island|dubai|business bay|jebel ali|difc"),
 ]
+# the two cities of the Emirates in this search; Abu Dhabi first: it has fewer jobs
+UAE_CITIES = [("Abu Dhabi", re.compile(r"\b(?:abu[ -]?dhabi|masdar city|yas island|al maryah island)\b", re.I)),
+              ("Dubai", re.compile(r"\b(?:dubai|business bay|jebel ali|difc)\b", re.I))]
 # "Dublin, OH", "Cambridge, MA", "London, Ontario", "Melbourne, FL": a namesake across the Atlantic
 ELSEWHERE = re.compile(r"\b(?:USA?|U\.S\.|United States|Canada|Ontario|Nova Scotia|FL|CA|MA|OH|ON|CT|NH|NJ|NY|TX|KY)\b")
+
+
+def uae_city(text):
+    """"Abu Dhabi" / "Dubai" when the text names one of them, else ""."""
+    return next((name for name, rx in UAE_CITIES if rx.search(str(text or ""))), "")
 
 
 def country_of(text, code=""):
@@ -137,6 +146,8 @@ def country_of(text, code=""):
     if code in CODES:
         return CODES[code]
     text = str(text or "")
+    if code == "ae":  # not the whole country: the text has to name one of the two cities
+        return "阿聯酋" if uae_city(text) else None
     if len(code) == 2 or ELSEWHERE.search(text):
         return None
     for words in (COUNTRY_WORDS, CITY_WORDS):
@@ -246,7 +257,7 @@ def ashby(c, get):
 
 def smartrecruiters(c, get):
     out, base = [], f"https://api.smartrecruiters.com/v1/companies/{c['slug']}/postings"
-    for code in ("de", "nl", "ie", "gb", "au"):
+    for code in ("de", "nl", "ie", "gb", "au", "ae"):
         for offset in (0, 100):  # newest first; two pages per country cover the window
             page = json.loads(get(f"{base}?limit=100&offset={offset}&country={code}"))
             for j in page.get("content") or []:

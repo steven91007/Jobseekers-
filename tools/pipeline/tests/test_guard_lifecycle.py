@@ -377,15 +377,15 @@ class Freehire(unittest.TestCase):
 
         def getter(p):
             calls.append(p)
-            c = p["countries"][0]
+            c = p.get("countries", ["ae"])[0]
             if c == "ie":
                 raise OSError("timeout")
-            return {"data": [fh_job(company=c, url=f"https://jobs.example.com/{c}/{i}", countries=(c,),
+            return {"data": [fh_job(company=c, url=f"https://jobs.example.com/{c}/{i}", countries=(c,), location="Abu Dhabi",
                                     posted=f"2026-11-0{i}T00:00:00Z") for i in range(1, 4)]}
         r = freehire.search(48, getter=getter, cap=4, log=lambda m: None)
-        self.assertEqual({tuple(p["countries"]) for p in calls}, {("de",), ("nl",), ("ie",), ("gb",), ("au",)})
+        self.assertEqual({tuple(p.get("countries", ("abu dhabi",))) for p in calls}, {("de",), ("nl",), ("ie",), ("gb",), ("au",), ("abu dhabi",)})
         self.assertTrue(all(p["posting_language"] == "en" and p["posted_within_days"] == 2 for p in calls))
-        self.assertEqual([j["country"] for j in r["jobs"]], ["德國", "德國", "德國", "荷蘭"] + ["澳洲"] * 3)  # Australia: its own places
+        self.assertEqual([j["country"] for j in r["jobs"]], ["德國", "德國", "德國", "荷蘭"] + ["澳洲"] * 3 + ["阿聯酋"] * 3)  # their own places
         self.assertEqual(r["jobs"][0]["posted"], "2026-11-03")  # newest first within a country
         self.assertEqual((r["by_country"]["德國"], r["dropped"], len(r["errors"])), (3, 5, len(freehire.QUERIES)))
 

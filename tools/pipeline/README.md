@@ -25,13 +25,13 @@
 | `.claude/skills/daily-job-tracker/scripts/score_jobs.py` | 評分 + 分類,快取 `data/pipeline/scores.json` |
 | `.claude/skills/daily-job-tracker/scripts/german_gate.py` | 德語閘門(評分前),快取 `data/pipeline/german.json` |
 | `.claude/skills/daily-job-tracker/scripts/jd_guard.py` | JD 完整性閘門:模型讀之前移除隱藏 HTML、隱形字元、對 AI 下指令的句子;也是 /apply 的 CLI |
-| `.claude/skills/daily-job-tracker/scripts/eligibility_gate.py` | 資格閘門:安全許可、國籍限制、英國與澳洲 sponsorship,附 JD 原句 |
-| `.claude/skills/daily-job-tracker/scripts/careers.py` | 第一個職缺來源:公司官網招募頁的公開職缺資料(Greenhouse、Lever、Ashby、SmartRecruiters、Personio、Recruitee、Workable、Workday;每天最多 25 筆評分,德國優先,澳洲另有 5 個名額)。`--discover` 從既有資料擴充公司名單;直接執行只列出結果、不寫入。`PIPELINE_CAREERS=0` 關閉 |
+| `.claude/skills/daily-job-tracker/scripts/eligibility_gate.py` | 資格閘門:安全許可、國籍限制、英國與澳洲 sponsorship、阿聯酋的國籍/阿拉伯語/簽證,附 JD 原句 |
+| `.claude/skills/daily-job-tracker/scripts/careers.py` | 第一個職缺來源:公司官網招募頁的公開職缺資料(Greenhouse、Lever、Ashby、SmartRecruiters、Personio、Recruitee、Workable、Workday;每天最多 25 筆評分,德國優先,澳洲、阿布達比、杜拜另外各有 5 個名額)。`--discover` 從既有資料擴充公司名單;直接執行只列出結果、不寫入。`PIPELINE_CAREERS=0` 關閉 |
 | `data/pipeline/careers.json` | 追蹤的公司名單(不進 git);`"enabled": false` 停止追蹤某家 |
-| `.claude/skills/daily-job-tracker/scripts/indeed.py` | 第二個職缺來源:Indeed 官方連接器(claude.ai 的 Connectors 要保持連線)。每日流程**每週查一次**,看過去 8 天;被限流時隔天再試,7 天內最多試 3 天。四組 headless Claude 依序呼叫,程式直接讀連接器的原始回傳;直接執行只列出結果,`--write 1,3 --live` 評分並寫入。指令:「查 Indeed」(`/indeed-search`)。`PIPELINE_INDEED=0` 關閉 |
+| `.claude/skills/daily-job-tracker/scripts/indeed.py` | 第二個職缺來源:Indeed 官方連接器(claude.ai 的 Connectors 要保持連線)。每日流程**每週查一次**,看過去 8 天;被限流時隔天再試,7 天內最多試 3 天。五組 headless Claude 依序呼叫,程式直接讀連接器的原始回傳;直接執行只列出結果,`--write 1,3 --live` 評分並寫入。指令:「查 Indeed」(`/indeed-search`)。`PIPELINE_INDEED=0` 關閉 |
 | `data/pipeline/indeed_runs.json` | 每日流程哪幾天查過 Indeed、有沒有查到,用來決定今天要不要查 |
 | `data/pipeline/indeed_seen.json` | 已評分過的 Indeed 職缺(公司 + 職稱;Indeed 每次給的連結都不同),60 天後清掉 |
-| `.claude/skills/daily-job-tracker/scripts/freehire.py` | 補充職缺來源:freehire.me 公開 API(DE/NL/IE/GB/AU 各自查、只取英文張貼、含德文職稱,每天最多 25 筆評分,德國優先,澳洲另有 5 個名額;`PIPELINE_FREEHIRE=0` 關閉) |
+| `.claude/skills/daily-job-tracker/scripts/freehire.py` | 補充職缺來源:freehire.me 公開 API(DE/NL/IE/GB/AU 與阿布達比、杜拜各自查、只取英文張貼、含德文職稱,每天最多 25 筆評分,德國優先,澳洲、阿布達比、杜拜另外各有 5 個名額;`PIPELINE_FREEHIRE=0` 關閉) |
 | `data/pipeline/jd/<hash>.json` | 每份 JD 存檔(清理後全文、datePosted、validThrough、狀態),`sweep` 步驟用它清掉截止日已過的列 |
 | `.claude/skills/daily-job-tracker/scripts/daily_pipeline.py` | 每日流程本體 |
 | `.claude/skills/daily-job-tracker/scripts/notion_sync.py` | Sheet → Notion 鏡像(每日職缺 / 興趣職缺) |

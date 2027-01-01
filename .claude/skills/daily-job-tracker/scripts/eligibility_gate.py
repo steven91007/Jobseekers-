@@ -2,15 +2,17 @@
 
 Separate from fit and from German (german_gate.py). Facts (cv/profile/candidate_confirmations.md, CONF-i3): no
 sponsorship is needed for Germany, the Netherlands, Ireland or Taiwan; the United Kingdom and Australia
-(2026-12-25) need sponsorship. The candidate is not an EU/UK/US citizen and holds no security clearance. Taken from ai-job-search's Eligibility Gate
+(2026-12-25) need sponsorship. In the Emirates (Abu Dhabi and Dubai, 2027-01-01) the employer normally arranges the visa; the candidate holds none. The candidate is not an EU/UK/US citizen and holds no security clearance. Taken from ai-job-search's Eligibility Gate
 (04-job-evaluation.md), with two of its rules:
 
 - silence is not permission: a UK or Australian posting that never mentions sponsorship is "unverified", not a pass;
 - an Australian posting that asks for existing work rights and offers sponsorship elsewhere is "unverified", with the quote;
+- an Emirates posting: "UAE nationals only" and a required Arabic fail; one that wants people already in the country or on
+  their own visa is "unverified", with the quote;
 - a sentence counts only when it demands something (must / required / eligible to obtain …) and is not optional
   ("a plus", under a nice-to-have heading) or negated ("no clearance required", "we sponsor visas").
 
-Verdicts: fail (score ≤ 3, ⛔ reason with the quote) · unverified (UK and Australia, ⚠ reason) · pass (sponsorship
+Verdicts: fail (score ≤ 3, ⛔ reason with the quote) · unverified (UK, Australia and the Emirates, ⚠ reason) · pass (sponsorship
 offered there) · none (nothing found). The quote is always a sentence of the JD, so it cannot be invented.
 """
 import re
@@ -49,12 +51,30 @@ NEGATED = re.compile(
     r"\bprotected (?:veteran|characteristic|status)\b|\bE-?Verify\b", re.I)
 UK_NAMES = {"英國", "united kingdom", "uk", "england", "scotland", "wales", "northern ireland", "great britain", "gb", "britain"}
 AU_NAMES = {"澳洲", "澳大利亞", "australia", "au"}
+AE_NAMES = {"阿聯酋", "阿拉伯聯合大公國", "united arab emirates", "the united arab emirates", "uae", "ae"}
+EMIRATI = re.compile(r"\b(?:uae|emirati)\s+(?:nationals?|citizens?|nationality)\b|\bemiratis?\s+only\b", re.I)
+RESERVED = re.compile(r"\b(?:only|exclusively|reserved|restricted|limited to|must|required|open to|dedicated to)\b", re.I)
+EVERYONE = re.compile(r"\b(?:expat\w*|residents?|non-?nationals?|prefer\w*|priority|encourage\w*)\b", re.I)
+ARABIC_WORK = r"[ -]+(?:\w+[ -]+)?(?:models?|llms?|nlp|data\w*|text|content|speech|ocr|corp\w+|products?|users?)\b"  # the work, not the worker
+ARABIC = re.compile(
+    r"\b(?:fluen\w+|proficien\w+|native|bilingual|excellent|strong|required|must|mandatory|essential|speak\w*)\b[^.;\n]{0,60}\barabic\b(?!{W})|"
+    r"\barabic\b(?!{W})[^.;\n]{0,40}\b(?:required|mandatory|essential|must|fluen\w+|proficien\w+|speak\w*|native)\b".replace("{W}", ARABIC_WORK), re.I)
+ARABIC_OPTIONAL = re.compile(r"\b(?:english|one|either)\b[^.;\n]{0,20}\bor\b[^.;\n]{0,20}\barabic\b|\barabic\s+or\s+english\b|\bprefer\w*\b|\basset\b", re.I)
+IN_COUNTRY = re.compile(
+    r"\b(?:must|only|required|need to|should)\b[^.;\n]{0,60}\b(?:based|located|residing|resident|living|present)\b[^.;\n]{0,30}\b(?:uae|emirates|abu dhabi|dubai)\b|"
+    r"\b(?:uae|emirates|abu dhabi|dubai)[- ](?:based|resident)\w*\b[^.;\n]{0,30}\bonly\b|"
+    r"\b(?:own|valid|existing|transferable)\s+(?:\w+\s+){0,2}visa\b", re.I)
 # "Australian citizen, permanent resident or a valid work visa": a visa is enough, but one must already hold it
 VISA_ENOUGH = re.compile(r"\bor\b[^.;]{0,60}\b(?:visa|work(?:ing)? rights|work permit|right to work)\b", re.I)
 CAN_GET_VISA = re.compile(r"\b(?:obtain|get|apply for|eligible for|sponsor\w*)\b", re.I)  # "… or able to obtain a work visa"
 WHY = {"clearance": "需要安全許可(通常限本國公民)", "citizenship": "限特定國籍、公民或永久居民",
        "sponsorship": "英國職缺不提供簽證贊助(你需要 sponsorship)",
-       "sponsorship_au": "澳洲職缺不提供簽證贊助或要求已有工作權(你需要 sponsorship)"}
+       "sponsorship_au": "澳洲職缺不提供簽證贊助或要求已有工作權(你需要 sponsorship)",
+       "arabic": "需要阿拉伯語(你的資料沒有)"}
+
+
+AE_VISA = re.compile(r"\b(?:employment|work|residen\w+|family)\s+visa\b[^.;\n]{0,40}\b(?:provided|included|covered|sponsored|arranged)\b|"
+                     r"\b(?:provide|cover|sponsor|arrange|include)\w*\b[^.;\n]{0,40}\b(?:employment|work|residen\w+)\s+visa\b", re.I)
 
 
 def is_uk(country):
@@ -63,6 +83,31 @@ def is_uk(country):
 
 def is_au(country):
     return str(country or "").strip().casefold() in AU_NAMES
+
+
+def is_ae(country):
+    return str(country or "").strip().casefold() in AE_NAMES
+
+
+def _check_ae(text):
+    refused = offered = None
+    for s in german_gate.sentences(text):
+        if ARABIC.search(s) and not ARABIC_OPTIONAL.search(s) and not _optional(text, s):
+            return {"verdict": "fail", "kind": "arabic", "quote": s[:300], "why": WHY["arabic"]}
+        if NEGATED.search(s):
+            continue
+        if EMIRATI.search(s) and RESERVED.search(s) and not EVERYONE.search(s) and not _optional(text, s):
+            return {"verdict": "fail", "kind": "citizenship", "quote": s[:300], "why": WHY["citizenship"]}
+        if (NO_SPONSOR.search(s) or IN_COUNTRY.search(s)) and not _optional(text, s):
+            refused = refused or s
+        elif SPONSOR_OK.search(s) or AE_VISA.search(s):
+            offered = offered or s
+    if refused:
+        return {"verdict": "unverified", "kind": "sponsorship", "quote": refused[:300],
+                "why": "阿聯酋職缺可能只收人已在當地或自備簽證的人,投遞前要確認"}
+    if offered:
+        return {"verdict": "pass", "kind": "sponsorship", "quote": offered[:300], "why": "阿聯酋職缺提供工作簽證"}
+    return {"verdict": "unverified", "kind": "sponsorship", "quote": "", "why": "阿聯酋職缺未提工作簽證(通常由雇主辦理),投遞前要確認"}
 
 
 def _optional(text, s):
@@ -104,6 +149,8 @@ def check(text, country=""):
             return {"verdict": "pass", "kind": "sponsorship", "quote": offered[:300], "why": "澳洲職缺提供簽證贊助"}
         return {"verdict": "unverified", "kind": "sponsorship", "quote": (refused or mentioned or "")[:300],
                 "why": "澳洲職缺提到贊助,但也要求已有工作權,投遞前要確認" if refused else "澳洲職缺未提簽證贊助,投遞前要確認"}
+    if is_ae(country):  # clearance and other nationalities were checked above
+        return _check_ae(text)
     return {"verdict": "none", "kind": None, "quote": "", "why": ""}
 
 
