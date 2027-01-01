@@ -14,7 +14,7 @@ export const DATA_DIR = path.resolve(process.env.CV_DASHBOARD_DATA ?? path.join(
 export const RUNS_FILE = path.join(DATA_DIR, "runs.json");
 export const BOARD_FILE = path.join(DATA_DIR, "run_board.json");
 export const SHARED_LOCK_PY = "tools/cv-dashboard/scripts/shared_lock.py";
-export const DIST_DIR = path.join(DASHBOARD_DIR, "dist");
+export const DIST_DIR = process.env.CV_DASHBOARD_DIST ?? path.join(DASHBOARD_DIR, "dist");
 
 export const HOST = "127.0.0.1";
 export const API_PORT = Number(process.env.CV_DASHBOARD_PORT ?? 5174);
@@ -37,7 +37,7 @@ export function resolveAppDir(dir: string): string {
 const COUNTRY_ALIASES: Record<string, string> = {
   tw: "Taiwan", 台灣: "Taiwan", 臺灣: "Taiwan", "taiwan (r.o.c.)": "Taiwan", uk: "United Kingdom", "great britain": "United Kingdom",
   england: "United Kingdom", de: "Germany", deutschland: "Germany", nl: "Netherlands", "the netherlands": "Netherlands",
-  ie: "Ireland", czechia: "Czech Republic",
+  ie: "Ireland", uae: "United Arab Emirates", 阿聯酋: "United Arab Emirates", czechia: "Czech Republic",
 };
 
 /** Country folder under cv/applications and cv/cover_letters (= library_db.country_dir): "United Kingdom" → "United-Kingdom". */

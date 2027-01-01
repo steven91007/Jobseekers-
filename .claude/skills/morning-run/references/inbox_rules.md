@@ -116,6 +116,7 @@ The digest prints the matched phrase next to each proposal, so a wrong call is v
 ## Proposed status (the candidate's own dropdown values)
 
 Status means **the furthest stage reached** (memory note german-plan-notion). It is never downgraded.
+A rejection always ends it (candidate, 2027-01-01): 求職過程 and the history database keep the rounds reached, so 統計 still counts them.
 
 | Mail | Current 狀態 | Proposal |
 |---|---|---|
@@ -123,7 +124,7 @@ Status means **the furthest stage reached** (memory note german-plan-notion). It
 | offer | anything but 收到Offer | 收到Offer |
 | any other kind | 收到Offer | none |
 | rejection | 準備中 / 履歷送出 | 被拒絕 + fill 結束追蹤日期 |
-| rejection | 第N關面試 | none; fill 結束追蹤日期 |
+| rejection | 第N關面試 | 被拒絕 + fill 結束追蹤日期 (Notion 最遠關卡 stays) |
 | interview | 準備中 / 履歷送出 | 第一關面試 |
 | interview | 第N關面試 | none; note "new round? then 第N+1關面試" |
 | request | any | none; "reply needed" |
@@ -132,13 +133,14 @@ Status means **the furthest stage reached** (memory note german-plan-notion). It
 
 A mail from a company with no tracker row is listed as "no matching application — check by hand".
 
-## Auto-apply (`run --apply`, the scheduled run since 2026-11-05)
+## Auto-apply (`run --apply`, the scheduled run since 2026-11-05; `form_mail.py scan --apply`, every night since 2027-01-01)
 
 A proposal is written without asking only when **all** of these hold; otherwise it stays a proposal and the
 digest shows `[not auto: <reason>]`:
 
 1. the answer is Jev's (not regex, not a regex fallback) with probability ≥ `--min-prob` (default 0.95);
 2. the company match is sure (no "company unsure") and the mail maps to one tracker row (no "role not in tracker");
+   a rejection that names no role is held when the company has another open application;
 3. the row has a sent date and the mail is not older than it — a rejection for an earlier application to the
    same company (an October mail vs a November application) is never applied;
 4. at write time the 公司 cell of that row still holds the same company, and the status is a dropdown option;
@@ -154,9 +156,8 @@ What is written (`sheets_api.py` action `status_rows`): 狀態, one 求職過程
 `MM/DD <狀態> (信件自動判讀 Jev 0.99: <kind>)`, and 結束追蹤日期 = the mail date for 被拒絕 when the cell is empty.
 If the row links a Notion 投遞紀錄 page (投遞表單 column Notion), 最遠關卡 is set there too and the note is added to
 備註. One row gets one write per run (the newest eligible mail). The proposal table above still decides the target
-status, so the furthest stage is never downgraded. To undo: set 狀態 back in the Sheet; the mail then shows as a
-proposal again on the next run and is re-applied — delete the 求職過程 line and tell Claude to exclude the mail if
-the call was wrong.
+status, so the furthest stage is never downgraded. To undo: set 狀態 back in the Sheet and leave the 求職過程 line: a mail whose line is
+already there is never applied again.
 
 ## ATS / recruiting sender domains
 

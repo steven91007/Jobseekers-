@@ -5,11 +5,11 @@
     python3 tools/pipeline/macos/schedule.py install dashboard   # only this one (also: uninstall NAME)
     python3 tools/pipeline/macos/schedule.py test        # Pages, Safari, notification as a background job (no Sheet)
     python3 tools/pipeline/macos/schedule.py status      # loaded? last exit code
-    python3 tools/pipeline/macos/schedule.py run daily   # start one now (daily | morning | watchdog | dashboard)
+    python3 tools/pipeline/macos/schedule.py run daily   # start one now (daily | forms | morning | watchdog | dashboard)
     python3 tools/pipeline/macos/schedule.py uninstall
     python3 tools/pipeline/macos/schedule.py show        # print the plists, change nothing
 
-Times are the Mac's local time (it must be Asia/Taipei): daily 00:00 · morning Mon–Fri 07:30 · watchdog 06:30 09:00
+Times are the Mac's local time (it must be Asia/Taipei): daily 00:00 · forms 00:30 · morning Mon–Fri 07:30 · watchdog 06:30 09:00
 13:30 18:30. A start missed during sleep runs on wake; one missed while the Mac was off does not run. `caffeinate`
 keeps the Mac awake during a run, but nothing here wakes it: see README section 10.
 Only one computer may have the schedule on: both would write the same Sheet.
@@ -35,6 +35,7 @@ def at(hour, minute, days=(None,)):
 
 JOBS = {
     "daily": (["/bin/bash", "tools/pipeline/run_daily.sh"], at(0, 0)),
+    "forms": (["python3", ".claude/skills/morning-run/scripts/form_mail.py", "scan", "--apply"], at(0, 30)),
     "morning": (["/bin/bash", "tools/pipeline/run_morning.sh"], at(7, 30, range(1, 6))),
     "watchdog": (["python3", "tools/pipeline/watchdog.py"], at(6, 30) + at(9, 0) + at(13, 30) + at(18, 30)),
     "dashboard": (["npm", "--prefix", "tools/cv-dashboard", "run", "start:live"], None),  # None: always on

@@ -33,7 +33,7 @@ class Places(unittest.TestCase):
 
     def test_freehire_asks_for_australia(self):
         def get(params):
-            c, = params["countries"]
+            c, = params.get("countries", ["ae"])
             n = {"de": 30, "au": 9}.get(c, 0) if params["q"] == F.QUERIES[0] else 0
             return {"data": [{"title": "AI Engineer", "company": "Acme", "url": f"https://a.io/{c}/{i}", "countries": [c],
                               "description": JD, "posted_at": TODAY} for i in range(n)]}

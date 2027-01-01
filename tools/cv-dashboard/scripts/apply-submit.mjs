@@ -230,7 +230,7 @@ async function main() {
       .filter((e) => norm(e.innerText || e.value || e.getAttribute("aria-label")) === ${JSON.stringify(want)});
     const el = els.find((e) => e.offsetParent !== null) ?? els[0];
     if (!el) return null;
-    el.scrollIntoView({ block: "center" });
+    el.scrollIntoView({ block: "center", behavior: "instant" }); // a smooth scroll would still be moving when we click
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, n: els.length, disabled: !!el.disabled };
   })()`);

@@ -159,7 +159,7 @@ Built for reviewing from a phone over Tailscale while the browser runs on this P
    A fill run that reports `submitted` is recorded as `failed`.
 2. Outputs in `data/apply/<jd>/` (gitignored): `step-NN.png` (each filled step), `review.png`,
    `fields.json` (label, value, source profile/answers/inferred/blank, required), `summary.md`,
-   `status.json` (`filled_awaiting_confirm` | `blocked_login` | `blocked_captcha` | `blocked_mfa` |
+   `status.json` (`filled_awaiting_confirm` | `blocked_login` | `blocked_captcha` | `blocked_mfa` | `job_closed` |
    `failed`, url, submitControl, timestamps, cdpEndpoint, targetId). The **投遞狀態** (Apply status) panel shows them;
    inferred rows are yellow, blank rows red, and blockers say what to do at the desk. Login, CAPTCHA and
    MFA are never bypassed.
@@ -201,6 +201,14 @@ The plugin keeps the applicant profile in `~/.job-apply/profile.json` (0600).
 Env overrides: `APPLY_CDP_PORT`, `APPLY_BROWSER_DIR`, `APPLY_BROWSER_CMD`, `APPLY_PLAYWRIGHT_MCP`,
 `APPLY_SUBMIT_WAIT_MS`, `JOB_APPLY_PLUGIN_ROOT`, `CV_SHEET_PUSH`.
 
+### Closed postings and double applications
+
+Before a fill run the server asks `posting_check.py` whether the job still exists (404 twice, 410, a redirect to the job list, "no longer
+available", a passed deadline). Closed → no run, and 狀態 becomes 職缺已關閉 when the row is still 準備中. Pages that cannot be read this way
+(LinkedIn, login, bot check, JavaScript) are not called closed; the fill run reports `job_closed` if it sees it. A failed submit checks again.
+A link typed in by hand that does not open changes nothing. Filling and submitting are refused (409) when the application was sent from here, when any
+投遞表單 row of the same posting is 履歷送出 or later, or when the Sheet cannot be read. An unclear submit needs an explicit "not sent" first.
+
 ## Live browser (see and control the apply browser from the phone)
 
 The **即時瀏覽器** (Live browser) button in the 投遞狀態 panel opens a full-screen view of a tab in the apply
@@ -235,20 +243,24 @@ application, else the first tab. The picker at the top switches tabs.
 
 ## Pipeline (the Google Sheet job pipeline)
 
-**Pipeline** (`#/pipeline`, top bar) shows three tabs of the job-tracker Google Sheet. It reads and
-writes them only through the `daily-job-tracker` Python backend: the server runs
-`push_to_sheet.py --action <name> -` (JSON on stdin and stdout), which uses the Google Sheets API
+The pages read and write the job-tracker Google Sheet only through the `daily-job-tracker` Python backend: the
+server runs `push_to_sheet.py --action <name> -` (JSON on stdin and stdout), which uses the Google Sheets API
 (`sheets_api.py`) with the shared Google login.
 
-- **每日職缺** (`#/pipeline/daily`): the daily run's jobs, newest first and then by score. Each card shows
-  the score (green 8–10 apply, amber 5–7 maybe, red ≤4 skip), the type, company · title (opens the job),
-  place and mode, the reasons and the 處理狀態. **是 / 否** writes the 決定 column at once and rolls back
-  on an error; pressing the active one again sets 未確認. Click the note to edit 備註 (Ctrl+Enter saves).
-  The 決定 filter defaults to 未確認. Cards you changed stay visible until you press 重新整理.
+- **職缺** (`#/`, `src/components/JobsView.tsx`; `#/pipeline/daily` and `/submissions` open it too): every job once, with where
+  it stands (新職缺 · 待投遞 · 已送出 · 面試中 · 已結束). `shared/jobs.ts` joins 投遞表單, 每日職缺 and 興趣職缺 by address, by the
+  linked 投遞表單 row, or by company and title in the same place. Switch 海外 / 台灣 / 博士; overseas and PhD rows show their country.
+  要投 / 不投 writes the 決定 column; pressing the active one again sets 未確認.
+  The 狀態 menu of a row writes the Sheet at once (`change_status`): a status missing from that cell's dropdown is added to it, a
+  page older than the Sheet is refused (409), and a posting without an application gets its 投遞表單 row.
+- **統計** (`#/report`): conversion per stage, days between stages, months and countries, interview notes. See *History* below.
+- **博士**: `reports/phd_<date>.xlsx`, written by the nightly run (without one here: the newest of every worktree of this repo;
+  `PHD_REPORTS_DIR` overrides; `server/phd.ts`), sheet AI與資工相關, without passed deadlines. Posts that ask for German are behind a check box.
+  想申請 adds the post to 興趣職缺.
 - **興趣職缺** (`#/pipeline/interest`): **貼連結** adds a job URL with an optional 備註 (the Sheet sets
   the date and skips a URL already in 興趣職缺 or 投遞表單). The rows below get their score and state when
   the daily run has processed them.
-- **投遞表單** (`#/pipeline/submissions`): the submitted or prepared applications with source, ATS, CV and
+- An application row: the submitted or prepared applications with source, ATS, CV and
   cover-letter links, 狀態 and Notion. `app_dir` is matched against the `applications` table (with or
   without the `/v3_cards` sub-folder). A match links the CV view and shows the same **Auto apply** button.
   Each row also shows 內推狀態, the 求職過程 lines and the 履歷版本 link. The referral candidates are listed
@@ -268,6 +280,19 @@ or expired, the routes answer 503 「Google 授權失效或未設定:執行 goog
 `google_auth.py --auth` once on this machine). Other backend errors are 502 with the Sheet error text. The
 interpreter is `CV_PYTHON` (default `python3`). `npm test` uses `tools/pipeline/fake_sheets/server.py`
 (the Sheets REST API in memory, config `{api_base, access_token, sheet_url}`), never the live Sheet.
+
+## History (stage changes, interview notes, conversion rates)
+
+`data/pipeline/tracker.db` (SQLite, never in git; `tracker_db.py` of daily-job-tracker) keeps the day of every stage change and the
+notes of each interview round. The Google Sheet stays the place where 狀態 is read and written: by this page, the mail check, the daily
+run and by hand. A sync (a few seconds after an edit here, when 統計 opens, every night) compares the Sheet with the database, so every
+writer is covered. The day comes from the dated 求職過程 line, else it is the day the change was noticed; unknown days stay unknown and can be
+filled in on the page. Going back to an earlier stage is a correction: later events are marked void and do not count. Interview notes are saved
+in the database first, then as a block 【第N關 date】 in 面試紀錄 / 面試回饋 / 面試反思; text written by hand there is never replaced.
+One copy a day goes to `data/pipeline/tracker_backup/` (14 kept).
+
+`shared/report.ts` counts every application once, by the furthest stage on record. 全部 = passed ÷ reached; 有結果的 = passed ÷
+(passed + ended); the ones still waiting are shown apart.
 
 ## API
 
@@ -295,6 +320,10 @@ interpreter is `CV_PYTHON` (default `python3`). `npm test` uses `tools/pipeline/
 | `GET /api/claude/runs` | `{ running, queued, runs }` (runs newest first, each with `position`). |
 | `GET /api/claude/board` | The run board (same as `data/run_board.json`). |
 | `GET /api/claude/events` | SSE: `{type:"board", board}` on every board change, `{type:"board-changed", runId, jds, changedLines}` after each run. |
+| `GET /api/pipeline/phd` | `{ rows, date }`: the PhD posts of the newest phd-search reports. |
+| `POST /api/pipeline/status` | Body `{ url, row?, company, title, city, country, type, status, from? }` → `{ url, row, status }`. 409 when the Sheet no longer says `from`. |
+| `GET /api/pipeline/history` | `{ applications: [{…, events, interviews}], synced_at }`; `?fresh=1` reads the Sheet first. |
+| `POST /api/pipeline/history/interview` · `/date` | Notes of one round `{ app, round, held_on, format, interviewer, notes, feedback, reflection, rating }` → `{ sheet }` (written to the Sheet too); the day of one change `{ id, on_date }`. |
 | `GET /api/pipeline/daily` · `/interest` · `/submissions` | `{ rows, sheetUrl }` from `pipeline_list` / `interest_list` / `submissions_list` (all rows). Submission rows also carry `jd` (resolved application key or null). 503 when the Sheet is not enabled, the config is missing or the Google login needs `google_auth.py --auth`; 502 on any other backend error. |
 | `POST /api/pipeline/daily/decision` | Body `{ url, decision: "是" \| "否" \| "未確認" }` → `{ url, row }`. 400 bad URL or value, 404 when the URL is not in 每日職缺. |
 | `POST /api/pipeline/daily/note` | Body `{ url, note }` (max 2000 chars; "" clears it) → `{ url, row }`. |

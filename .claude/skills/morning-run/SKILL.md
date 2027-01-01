@@ -39,7 +39,7 @@ M=".claude/skills/morning-run/scripts/morning.py"     # WSL python3, stdlib only
   最遠關卡 on the linked Notion 投遞紀錄 row (headless `claude -p`, log
   `data/pipeline/logs/<day>_morning_notion_status.json`). The digest marks them `APPLIED`; a proposal that was
   held back shows `[not auto: <reason>]`. Apply any other proposal only when the user says so
-  (狀態 = furthest stage reached). Without `--apply` nothing is written.
+  (狀態 = furthest stage reached, or 被拒絕). Without `--apply` nothing is written.
 - **No auth in scheduled runs.** Never trigger a connector authentication yourself in a scheduled run.
   Report "not connected" and go on.
 
@@ -162,6 +162,20 @@ identical inputs.
   fixtures are in-sample for both arms: the regex was built on them, and Jev's ack and invitation
   wordings were revised (v2) on them. The real-mail run is still pending; see the report.
 
+### Forms asked for by mail (separate job, 00:30 daily)
+
+`python3 .claude/skills/morning-run/scripts/form_mail.py scan [--days 14] [--dry]` finds mails that ask the candidate to fill in
+another form ("we want to ask you a few more questions … complete the form") and keeps them in
+`data/morning/form_requests.json` (gitignored). The 職缺 page shows them under 待補填表單 with the form link, 表單問答 and
+標記已完成 (`form_mail.py done ID [--undo]`); its 檢查信箱 button scans the last 3 days. Gmail is read only, forms are found by
+regex, links only on known recruiting / form services. A form is never opened, filled or sent. The 00:30 run has `--apply`: it writes the sure 狀態 changes like the morning run, every night.
+
+The same scan feeds the **bell** at the top right of the dashboard (`shared/todo.ts`; the number = things to do): interviews of the
+next 7 days, forms, mails about open applications that need a look (offer, invitation, request, rejection, anything from a
+company that is interviewing; judged by Jev as in the morning run, same cache, regex without a key. A sure rejection is written at 00:30;
+until then, or when it is held back, a button sets 被拒絕) and applications a company answered while the Sheet still says 準備中. Follow-ups due are only
+mentioned below the list, not counted.
+
 ### 3 · Calendar (read-only)
 
 `python3 $M calendar --google`. This is `GET calendar/v3/calendars/primary/events`, today to +7 days,
@@ -178,7 +192,7 @@ same tracker tabs, finds each sent application's `jd.md` (應用資料夾, the D
 `cv/applications/**/<date>_<Company>_<Role>/` folder) and recomputes its library fit %, takes the Codex score from
 `data/pipeline/scores.json`, and counts interviews per band (fit ≥ 70 / 60–69 / 50–59 / < 50 %, Codex 8–10 / 5–7 /
 1–4). The /apply fit gate (50 %) and the Codex apply band (≥ 8) each get an above / below interview rate. Outcome:
-a 第N關面試 or an offer counts as an interview (the furthest stage stays after a rejection), 被拒絕 as rejected,
+a 第N關面試 or an offer counts as an interview, also when 求職過程 has one before the rejection; 被拒絕 without one as rejected,
 履歷送出 as waiting. Rows still waiting that were sent fewer than `--min-age` days ago are left out. Read the
 counts, not the percentages: on 2026-11-09 only 7 of 175 counted applications had a jd.md and 1 a Codex score,
 because the older applications predate both; the JD archive (data/pipeline/jd/) fills this going forward.

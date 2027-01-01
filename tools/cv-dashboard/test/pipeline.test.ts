@@ -14,6 +14,8 @@ process.env.CLAUDE_BIN = path.resolve(__dirname, "fixtures/fake-claude.mjs");
 const configFile = path.join(dataDir, "sheet.json");
 process.env.AI_JOB_TRACKER_SHEET_CONFIG = configFile;
 
+process.env.TRACKER_DB = path.join(dataDir, "tracker.db"); // never the real history
+
 const FAKE_SERVER = path.resolve(__dirname, "../../pipeline/fake_sheets/server.py");
 const SLOW = 180_000; // the fake runs every action through the Python backend (~1–3 s each)
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/FAKE/edit";
@@ -212,6 +214,31 @@ describe("Pipeline API", { timeout: SLOW }, () => {
     expect((await missing.json()).error).toBe("投遞表單找不到這個連結");
   });
 
+  it("狀態 from the page reaches the Sheet and the history; a stale page is refused; an applied job is recognised", async () => {
+    const url = "https://jobs.example.com/status-1";
+    const row = (await sheet("submissions_append", { rows: [{ company: "Status Co", title: "AI Engineer", url, date: "2026-11-02" }] })).added[0].row;
+    const body = { url, row, company: "Status Co", title: "AI Engineer", status: "履歷送出", from: "準備中" };
+    expect((await post("/api/pipeline/status", { ...body, status: "亂寫" })).status).toBe(400);
+    const ok = await post("/api/pipeline/status", body);
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).row).toBe(row);
+    expect((await table("投遞表單")).find((r) => r["公司"] === "Status Co")!["狀態"]).toBe("履歷送出");
+    const stale = await post("/api/pipeline/status", { ...body, status: "被拒絕" });
+    expect(stale.status).toBe(409);
+    expect((await stale.json()).error).toContain("履歷送出");
+    const { alreadyApplied } = await import("../server/pipeline");
+    expect(await alreadyApplied("nobody", `${url}?utm_source=x`)).toEqual({ status: "履歷送出", row });
+    expect(await alreadyApplied("nobody", "https://jobs.example.com/other")).toBeNull();
+
+    const history = async () => (await (await fetch(`${base}/api/pipeline/history?fresh=1`)).json()).applications.find((a: { company: string }) => a.company === "Status Co");
+    const a = await history();
+    expect(a.events.find((e: { status: string }) => e.status === "履歷送出")).toMatchObject({ source: "import", seen: false });
+    expect((await post("/api/pipeline/history/interview", { app: a.id, round: 1, held_on: "2026-11-09", feedback: "很順" })).status).toBe(200);
+    expect((await table("投遞表單")).find((r) => r["公司"] === "Status Co")!["面試回饋"]).toBe("【第一關 2026-11-09】\n很順");
+    expect((await history()).interviews[0].feedback).toBe("很順");
+    expect((await post("/api/pipeline/history/interview", { app: a.id, round: 9 })).status).toBe(400);
+  }, SLOW);
+
   it("POSTs pass the Origin / JSON guard", async () => {
     const body = { url: "https://jobs.example.com/agent-1", decision: "否" };
     for (const p of ["/api/pipeline/daily/decision", "/api/pipeline/daily/note", "/api/pipeline/interest", "/api/pipeline/referral-sent"]) {
@@ -238,6 +265,9 @@ describe("Pipeline API", { timeout: SLOW }, () => {
     expect(old).toEqual({ ...fresh, stale: true });
     const note = (l: any) => l.rows.find((r: any) => r.url === url).note;
     expect(note(await get())).toBe("changed in the Sheet");
+    const { list } = await import("../server/pipeline.js");
+    expect((await list("daily", true, Date.now() - 60_000)).stale).toBe(true);
+    expect((await list("daily", true, Date.now() + 60_000)).stale).toBeUndefined(); // written elsewhere since: read again
     // a read that starts while an edit is being written waits for it
     const edit = post("/api/pipeline/daily/note", { url, note: "changed here" });
     await new Promise((r) => setTimeout(r, 100));

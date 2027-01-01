@@ -1,0 +1,99 @@
+# id | country | name | reader | listing URLs (space separated)
+# reader: html = read links from the page; bite = b-ite (customer/listing); hp = hidden-professionals (slug); goe = Göttingen API; sitemap / rss / pdf / kit / wur: see search.py; blocked, script = cannot be read, listed for a manual look
+delft | NL | TU Delft | html | https://careers.tudelft.nl/search/?q=phd&sortColumn=referencedate&sortDirection=desc
+uva | NL | University of Amsterdam | html | https://werkenbij.uva.nl/en/vacancies
+vu | NL | Vrije Universiteit Amsterdam | html | https://workingat.vu.nl/vacancies
+uu | NL | Utrecht University | html | https://www.uu.nl/en/organisation/working-at-utrecht-university/jobs
+leiden | NL | Leiden University | sitemap | https://careers.universiteitleiden.nl/sitemap.xml
+rug | NL | University of Groningen | html | https://werkenbij.rug.nl/en/all-vacancies/
+eur | NL | Erasmus University Rotterdam | html | https://www.eur.nl/en/working-at-eur/vacancies/overview
+radboud | NL | Radboud University | html | https://www.ru.nl/en/working-at/job-opportunities
+tue | NL | TU Eindhoven | html | https://www.tue.nl/en/working-at-tue/vacancy-overview
+twente | NL | University of Twente | html | https://utwentecareers.nl/en/vacancies/
+maas | NL | Maastricht University | html | https://vacancies.maastrichtuniversity.nl/search/?q=phd
+wur | NL | Wageningen University & Research | wur | https://www.wur.nl/en/jobs/jobs-wageningen-university-research
+tilburg | NL | Tilburg University | blocked | https://www.tilburguniversity.edu/about/working/vacancies
+ou | NL | Open Universiteit | html | https://www.ou.nl/en/vacancies
+uvh | NL | University of Humanistic Studies | script | https://werkenbij.uvh.nl/engels-promovendusen/overzicht
+tum | DE | TU München | html | https://jobs.tum.de/stellen?category=doctoral https://jobs.tum.de/stellen?category=scientific
+lmu | DE | LMU München | bite | ludwig-maximilians-universitaet-muenchen/wiss-listing
+tub | DE | TU Berlin | html | https://www.jobs.tu-berlin.de/en/job-postings
+fub | DE | FU Berlin | html | https://www.fu-berlin.de/universitaet/beruf-karriere/jobs/english/index.html https://www.fu-berlin.de/universitaet/beruf-karriere/jobs/wiss/index.html
+hub | DE | HU Berlin | blocked | https://www.personalabteilung.hu-berlin.de/de/stellenausschreibungen
+rwth | DE | RWTH Aachen | html | https://www.rwth-aachen.de/go/id/buym/lidx/1
+kit | DE | KIT Karlsruhe | kit | https://jobs.pse.kit.edu/jobPublication/list.json?fields=small
+hd | DE | Universität Heidelberg | blocked | https://www.uni-heidelberg.de/en/job-market
+stutt | DE | Universität Stuttgart | sitemap | https://careers.uni-stuttgart.de/sitemap.xml
+tueb | DE | Universität Tübingen | html | https://uni-tuebingen.de/universitaet/karriere/freie-stellen/
+freib | DE | Universität Freiburg | html | https://uni-freiburg.de/stellenangebote/ https://uni-freiburg.de/en/jobs/
+konst | DE | Universität Konstanz | blocked | https://www.uni-konstanz.de/personalabteilung/stellenangebote-1/
+mannh | DE | Universität Mannheim | html | https://www.uni-mannheim.de/universitaet/arbeiten-an-der-universitaet/stellenanzeigen/
+ulm | DE | Universität Ulm | html | https://www.uni-ulm.de/karriere/wissenschaft/
+hohen | DE | Universität Hohenheim | html | https://www.uni-hohenheim.de/jobs-wissenschaft
+tud | DE | TU Darmstadt | hp | tu-darmstadt
+tudd | DE | TU Dresden | html | https://tu-dresden.de/tu-dresden/arbeiten-an-der-tud/stellenangebote/stellenangebote?kat=2&style=cms2 https://tu-dresden.de/tu-dresden/arbeiten-an-der-tud/stellenangebote/stellenangebote?kat=1&style=cms2
+tubs | DE | TU Braunschweig | html | https://www.tu-braunschweig.de/stellenangebote/wimi/
+tuc | DE | TU Chemnitz | html | https://www.tu-chemnitz.de/tu/stellen.html
+tuil | DE | TU Ilmenau | html | https://www.tu-ilmenau.de/universitaet/karriere/stellenangebote
+tuhh | DE | TU Hamburg | html | https://www.tuhh.de/tuhh/tu-hamburg/arbeiten-an-der-tu-hamburg/stellenausschreibungen/wissenschaftliche-mitarbeit
+tudo | DE | TU Dortmund | html | https://service.tu-dortmund.de/wissenschaftlich-beschaftigte
+tucl | DE | TU Clausthal | html | https://www.tu-clausthal.de/universitaet/karriere-ausbildung/stellenangebote
+freiberg | DE | TU Bergakademie Freiberg | html | https://tu-freiberg.de/Stellenangebote/wissenschaftliche-mitarbeiter
+btu | DE | BTU Cottbus-Senftenberg | html | https://www.b-tu.de/universitaet/karriere-engagement/karriere/stellenausschreibungen
+rptu | DE | RPTU Kaiserslautern-Landau | html | https://rptu.de/stellenangebote/
+bonn | DE | Universität Bonn | html | https://www.uni-bonn.de/de/universitaet/arbeiten-an-der-uni/stellenangebote/stellenangebote-wissenschaft
+koeln | DE | Universität zu Köln | html | https://jobportal.uni-koeln.de/?L=1
+dus | DE | HHU Düsseldorf | sitemap | https://karriere.hhu.de/sitemap.xml
+rub | DE | Ruhr-Universität Bochum | bite | ruhr-universitaet-bochum/main-listing
+due | DE | Universität Duisburg-Essen | html | https://www.uni-due.de/karriere/wissenschaftliche-stellen.php
+ms | DE | Universität Münster | html | https://www.uni-muenster.de/Rektorat/Stellen/index-academics.html
+pad | DE | Universität Paderborn | pdf | https://www.uni-paderborn.de/zv/4-4/stellenangebote/stellenangebotewieim https://www.uni-paderborn.de/zv/4-4/stellenangebote/stellenangebotewimb https://www.uni-paderborn.de/zv/4-4/stellenangebote/stellenangebotewinw https://www.uni-paderborn.de/zv/4-4/stellenangebote/stellenangebotewiww https://www.uni-paderborn.de/zv/4-4/stellenangebote/stellenangebotewikw
+biel | DE | Universität Bielefeld | sitemap | https://jobs.uni-bielefeld.de/sitemap.xml
+siegen | DE | Universität Siegen | html | https://jobs.uni-siegen.de/search/?q=&sortColumn=referencedate&sortDirection=desc
+wupp | DE | Universität Wuppertal | html | https://stellenausschreibungen.uni-wuppertal.de/qisserver/rds?state=change&type=3&nextdir=sva/bwmsas&subdir=sva/bwm&moduleParameter=bwmSearchResult&next=TableSelect.vm&P_start=0&P_anzahl=100
+hagen | DE | FernUniversität Hagen | sitemap | https://jobs.fernuni-hagen.de/sitemap.xml
+hh | DE | Universität Hamburg | hamburg | https://www.uni-hamburg.de/stellenangebote.html https://www.karriere.uni-hamburg.de/index.js
+bremen | DE | Universität Bremen | html | https://www.uni-bremen.de/en/university/the-university-as-an-employer/job-vacancies-1 https://www.uni-bremen.de/universitaet/die-uni-als-arbeitgeber/offene-stellen
+olden | DE | Universität Oldenburg | html | https://uol.de/jobs https://uol.de/en/jobs
+han | DE | Leibniz Universität Hannover | html | https://www.uni-hannover.de/en/universitaet/stellenangebote-arbeit-an-der-uni/jobboerse
+goe | DE | Universität Göttingen | goe | https://www.uni-goettingen.de/api/v1/get/vacancies?lang=en
+osn | DE | Universität Osnabrück | html | https://www.uni-osnabrueck.de/en/university/working-at-osnabrueck-university/job-vacancies/scientific-staff
+hild | DE | Universität Hildesheim | html | https://www.uni-hildesheim.de/universitaet/karriere-weiterbildung/stellenangebote/wissenschaftliche-mitarbeiterinnen/
+luen | DE | Leuphana Lüneburg | html | https://www.leuphana.de/universitaet/jobs-und-karriere/forschung-lehre.html
+vech | DE | Universität Vechta | html | https://karriere.uni-vechta.de/stellenangebote/
+kiel | DE | Universität Kiel | blocked | https://www.uni-kiel.de/personal/de/stellen/stellenausschreibungen
+luebeck | DE | Universität zu Lübeck | html | https://www.uni-luebeck.de/aktuelles/bekanntmachungen/stellenangebote.html
+flens | DE | Europa-Universität Flensburg | html | https://www.uni-flensburg.de/die-universitaet/aktuelle-stellenangebote
+rost | DE | Universität Rostock | html | https://www.uni-rostock.de/stellen/wissenschaftliches-personal/
+greif | DE | Universität Greifswald | html | https://www.uni-greifswald.de/universitaet/information/stellenausschreibungen/promotionsstellen/ https://www.uni-greifswald.de/universitaet/information/stellenausschreibungen/wissenschaftliches-personal/
+ffm | DE | Goethe-Universität Frankfurt | hp | gu-frankfurt
+gies | DE | Universität Gießen | html | https://jobs.uni-giessen.de/wissenschaftlichespersonal/
+marb | DE | Universität Marburg | html | https://www.uni-marburg.de/de/universitaet/profil/universitaetskultur/karriere/stellenangebote/wissenschaftliche-stellen
+kass | DE | Universität Kassel | html | https://www.uni-kassel.de/uni/en/university/vacancies.html https://www.uni-kassel.de/uni/universitaet/stellenangebote.html
+mainz | DE | Universität Mainz | hp | jgu
+trier | DE | Universität Trier | pdf | https://www.uni-trier.de/universitaet/verwaltung/abteilung-iii-personal/jobs
+kob | DE | Universität Koblenz | html | https://www.uni-koblenz.de/de/karriere/stellen-akademische-mitarbeitende
+sb | DE | Universität des Saarlandes | html | https://www.uni-saarland.de/verwaltung/stellen/wissenschaftler.html
+leip | DE | Universität Leipzig | html | https://www.uni-leipzig.de/universitaet/arbeiten-an-der-universitaet-leipzig/stellenausschreibungen
+halle | DE | Universität Halle-Wittenberg | html | https://personal.verwaltung.uni-halle.de/jobs/
+magd | DE | Universität Magdeburg | html | https://www.ovgu.de/Stellenausschreibungen_OVGU.html
+jena | DE | Universität Jena | html | https://www.uni-jena.de/122166/stellenangebote
+weim | DE | Bauhaus-Universität Weimar | html | https://www.uni-weimar.de/de/aktuell/stellenausschreibungen/
+erf | DE | Universität Erfurt | html | https://www.uni-erfurt.de/universitaet/arbeiten-an-der-universitaet/stellenausschreibungen
+pots | DE | Universität Potsdam | html | https://www.uni-potsdam.de/de/verwaltung/dezernat3/stellenausschreibungen/befristete-stellen-fuer-akademisches-personal
+hpi | DE | Hasso-Plattner-Institut | html | https://jobs.plattnerfoundation.org/HPI/search/?q=phd
+viad | DE | Europa-Universität Viadrina | pdf | https://www.europa-uni.de/de/universitaet/arbeitgeberin/stellenangebote/index.html
+fau | DE | FAU Erlangen-Nürnberg | blocked | https://www.jobs.fau.de/jobs/
+wue | DE | Universität Würzburg | html | https://www.uni-wuerzburg.de/karriere/wissenschaftliches-personal/
+reg | DE | Universität Regensburg | html | https://www.uni-regensburg.de/universitaet/jobs-und-karriere/stellenangebote/forschung-und-lehre
+augs | DE | Universität Augsburg | html | https://www.uni-augsburg.de/de/jobs-und-karriere/stellenangebote/
+bay | DE | Universität Bayreuth | html | https://www.uni-bayreuth.de/stellenangebote https://www.uni-bayreuth.de/en/job-vacancies
+bamb | DE | Universität Bamberg | pdf | https://www.uni-bamberg.de/abt-personal/stellenausschreibung/wissenschaftliches-personal/
+pass | DE | Universität Passau | pdf | https://www.uni-passau.de/universitaet/stellenangebote
+eich | DE | KU Eichstätt-Ingolstadt | html | https://www.ku.de/die-ku/stellenangebote
+hsu | DE | HSU Hamburg (Bundeswehr) | pdf | https://www.hsu-hh.de/karriere/wissenschaftliches-personal
+unibw | DE | UniBw München | html | https://www.unibw.de/stellenausschreibungen/wissenschaftliche-mitarbeitende
+cons | DE | Constructor University | script | https://constructoruniversity.wd103.myworkdayjobs.com/en-US/Careers
+utn | DE | UTN Nürnberg | html | https://www.utn.de/karriere/stellenangebote-forschung-und-lehre/ https://www.utn.de/karriere/angebote-fuer-promovierende/
+mhh | DE | Medizinische Hochschule Hannover | sitemap | https://karriere.mhh.de/sitemap.xml
+charite | DE | Charité Berlin | html | https://karriere.charite.de/en/job-vacancies https://karriere.charite.de/stellenangebote

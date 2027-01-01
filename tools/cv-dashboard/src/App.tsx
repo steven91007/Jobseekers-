@@ -1,33 +1,38 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BoardEvent, ClaudeTarget, RunBoard, TargetLibrary } from "../shared/types";
 import { ApplicationsView } from "./components/ApplicationsView";
-import { PipelineView, type PipelineTab } from "./components/PipelineView";
+import { JobsView } from "./components/JobsView";
+import { ReportView } from "./components/ReportView";
+import { PipelineView } from "./components/PipelineView";
 import { CvView } from "./components/CvView";
 import { MockView } from "./components/MockView";
+import { TodoBell } from "./components/TodoBell";
 import { ClaudeDrawer, type DrawerState } from "./components/ClaudeDrawer";
 import { api } from "./api";
 
 type Route =
   | { name: "home" }
   | { name: "app"; jd: string }
-  | { name: "pipeline"; tab: PipelineTab }
+  | { name: "jobs" }
+  | { name: "interest" }
+  | { name: "report" }
   | { name: "mock"; jd: string | null; id: string | null };
 
 function parseHash(): Route {
   const mk = /^#\/mock(?:\/([^/?#]+)\/([^/?#]+))?\/?$/.exec(window.location.hash);
   if (mk) return { name: "mock", jd: mk[1] ? decodeURIComponent(mk[1]) : null, id: mk[2] ? decodeURIComponent(mk[2]) : null };
-  const p = /^#\/pipeline(?:\/(daily|interest|submissions))?\/?$/.exec(window.location.hash);
-  if (p) return { name: "pipeline", tab: (p[1] as PipelineTab | undefined) ?? "daily" };
+  if (/^#\/pipeline\/interest\/?$/.test(window.location.hash)) return { name: "interest" };
+  if (/^#\/report\/?$/.test(window.location.hash)) return { name: "report" };
   const m = /^#\/app\/([^/?#]+)/.exec(window.location.hash);
   if (m) return { name: "app", jd: decodeURIComponent(m[1]) };
-  // the plain address opens the submissions; the CV list is #/apps
-  return /^#\/apps\/?$/.test(window.location.hash) ? { name: "home" } : { name: "pipeline", tab: "submissions" };
+  // the plain address (and the old #/pipeline/daily, /submissions) opens the jobs; the CV list is #/apps
+  return /^#\/apps\/?$/.test(window.location.hash) ? { name: "home" } : { name: "jobs" };
 }
 
 const NAV: { href: string; label: string; on: (r: Route) => boolean }[] = [
-  { href: "#/", label: "投遞", on: (r) => r.name === "pipeline" && r.tab === "submissions" },
-  { href: "#/pipeline/daily", label: "每日職缺", on: (r) => r.name === "pipeline" && r.tab === "daily" },
-  { href: "#/pipeline/interest", label: "興趣職缺", on: (r) => r.name === "pipeline" && r.tab === "interest" },
+  { href: "#/", label: "職缺", on: (r) => r.name === "jobs" },
+  { href: "#/pipeline/interest", label: "興趣職缺", on: (r) => r.name === "interest" },
+  { href: "#/report", label: "統計", on: (r) => r.name === "report" },
   { href: "#/apps", label: "履歷", on: (r) => r.name === "home" || r.name === "app" },
   { href: "#/mock", label: "模擬面試", on: (r) => r.name === "mock" },
 ];
@@ -133,14 +138,19 @@ export function App() {
         <button className="btn-sm btn-ghost" onClick={cycleTheme} title="切換外觀:自動 → 淺色 → 深色" aria-label={`外觀:${theme}`}>
           {theme === "system" ? "◐ 自動" : theme === "light" ? "☀ 淺色" : "☾ 深色"}
         </button>
+        <TodoBell />
       </header>
       <main>
         {route.name === "home" ? (
           <ApplicationsView />
         ) : route.name === "mock" ? (
           <MockView key={`${route.jd}/${route.id}`} jd={route.jd} id={route.id} />
-        ) : route.name === "pipeline" ? (
-          <PipelineView tab={route.tab} onOpenRun={(j, runId) => setDrawer({ tab: "run", jd: j, target: null, runId })} />
+        ) : route.name === "interest" ? (
+          <PipelineView />
+        ) : route.name === "report" ? (
+          <ReportView />
+        ) : route.name === "jobs" ? (
+          <JobsView onOpenRun={(j, runId) => setDrawer({ tab: "run", jd: j, target: null, runId })} />
         ) : (
           <CvView key={route.jd} jd={route.jd} reloadKey={reloadKey} changedLines={changedLines} onAsk={ask} onOpenRun={(j, runId) => setDrawer({ tab: "run", jd: j, target: null, runId })} />
         )}

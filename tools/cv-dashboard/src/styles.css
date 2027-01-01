@@ -150,7 +150,7 @@ kbd {
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 21; /* the bell's menu over the 更新中 note */
   display: flex;
   align-items: center;
   gap: 16px;
@@ -726,3 +726,140 @@ table.plain { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 /* an older list is on the screen while the Sheet is read */
 .updating { position: fixed; top: 62px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 4px 12px; border-radius: 999px; font-size: 12.5px; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); pointer-events: none; }
+
+/* 職缺: 台灣 / 海外 / 博士 */
+.region-tabs { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); max-width: 100%; }
+.region-tabs button { border: 0; background: transparent; border-radius: 9px; padding: 8px 20px; font-size: 15px; font-weight: 650; color: var(--muted); }
+.region-tabs button[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
+.region-tabs .n { font-weight: 500; font-size: 13px; font-variant-numeric: tabular-nums; }
+.phd-note { margin: 0 0 12px; font-size: 13px; display: flex; gap: 4px 16px; flex-wrap: wrap; align-items: center; }
+.stage-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.stage-tile.stage-new { --tone: var(--info); }
+.sub-country { display: inline-block; margin-right: 6px; padding: 0 7px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); font-weight: 600; }
+.phd-limits { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.job-choice { display: inline-flex; gap: 6px; }
+.job-err { margin: 0 16px 12px; }
+.country-select { display: none; }
+@media (max-width: 760px) {
+  .jobs-head { flex-direction: row; flex-wrap: nowrap; align-items: center; }
+  .jobs-head .muted { display: none; }
+  .jobs-head .row-actions { flex: none; flex-wrap: nowrap; }
+  .region-tabs { display: flex; }
+  .region-tabs button { flex: 1; padding: 10px 4px; justify-content: center; text-align: center; }
+  .stage-tile { padding: 8px 2px; }
+  .stage-tile .n { font-size: 20px; }
+  .stage-tile .l { font-size: 12px; }
+  .country-chips { display: none; }
+  .country-select { display: block; }
+  .sub-tools .sub-count { flex: none; }
+  .sub-links .job-choice { flex: 1; }
+  .sub-links .job-choice button { flex: 1; }
+}
+
+/* 狀態 menu, looks like the badge it replaces */
+.status-pick { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.status-pick select { font: inherit; font-size: 12.5px; font-weight: 600; border: 1px solid var(--border-strong); border-radius: 8px; padding: 4px 8px; min-height: 30px; max-width: 132px; cursor: pointer; }
+.status-pick select option { background: var(--surface); color: var(--text); }
+.status-pick .error { flex-basis: 100%; max-width: 320px; }
+
+/* 進度紀錄 and interview notes */
+.hist { display: grid; gap: 10px; }
+.hist-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.hist-list li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.hist-date { padding: 2px 6px; font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 3px; }
+.hist-edit { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.hist-edit input, .iv-form input, .iv-form select, .iv-form textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+.iv { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; background: var(--surface); }
+.iv-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.iv-head button { margin-left: auto; }
+.iv-text { margin: 0; display: grid; gap: 6px; font-size: 13.5px; }
+.iv-text dt { color: var(--muted); font-size: 12px; }
+.iv-text dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.iv-form { display: grid; gap: 10px; }
+.iv-form label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.iv-form textarea { width: 100%; }
+.iv-form > button { justify-self: start; }
+.iv-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+
+/* 統計 */
+.rep-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.rep-tile { display: grid; gap: 2px; padding: 14px 16px; }
+.rep-tile .n { font-size: 30px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.rep-tile .l { font-weight: 650; }
+.rep-tile .h { font-size: 12px; color: var(--muted); }
+.rep-box { padding: 16px 18px; margin-bottom: 16px; }
+.rep-box h2 { margin: 0 0 6px; font-size: 16px; }
+.rep-box p { margin: 0 0 10px; font-size: 13px; }
+.rep-scroll { overflow-x: auto; }
+.rep-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.rep-table th, .rep-table td { padding: 7px 8px; text-align: right; border-top: 1px solid var(--border); white-space: nowrap; }
+.rep-table thead th { border-top: 0; color: var(--muted); font-weight: 500; font-size: 12.5px; }
+.rep-table th:first-child { text-align: left; }
+.rep-table .bar-col { text-align: left; width: 34%; min-width: 120px; }
+.rep-table .bar { display: inline-block; height: 12px; border-radius: 3px; background: var(--accent); vertical-align: -1px; margin-right: 4px; }
+.rep-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.rep-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.rep-days > div { display: grid; gap: 2px; font-size: 13.5px; }
+.rep-days b { font-size: 22px; }
+.rep-talk { border-top: 1px solid var(--border); padding: 10px 0; }
+.rep-talk summary, .rep-box > details > summary { cursor: pointer; }
+.rep-talk .hist { padding: 10px 0 4px 16px; }
+.rep-undated { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
+.rep-undated li { display: flex; gap: 10px; align-items: baseline; }
+@media (max-width: 760px) {
+  .rep-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .rep-two, .rep-days { grid-template-columns: minmax(0, 1fr); }
+  .rep-box { padding: 14px; }
+  .rep-table th, .rep-table td { padding: 7px 5px; }
+  .funnel .bar { display: none; } /* the rates fit without scrolling */
+  .funnel .bar-col { width: auto; min-width: 0; text-align: right; }
+  .funnel { font-size: 12.5px; }
+  .funnel thead th { white-space: normal; font-size: 11.5px; }
+  .iv-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .iv-form input, .iv-form select, .iv-form textarea, .hist-edit input, .status-pick select { font-size: 16px; }
+  .sub-links { flex-wrap: wrap; }
+  .status-pick select { min-height: 36px; max-width: none; }
+}
+
+/* 待補填表單: mails that ask for another form */
+.form-mail { margin-bottom: 14px; }
+.form-mail.waiting { border-left: 4px solid var(--warn); }
+.form-mail-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
+.form-mail-bar .btn-sm { margin-left: auto; }
+.form-mail-item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--border); }
+.form-mail-text { flex: 1 1 260px; min-width: 0; display: grid; line-height: 1.4; overflow-wrap: anywhere; }
+.form-mail .error { margin: 0 14px 10px; }
+
+/* the bell: what waits for the candidate */
+.bell { position: relative; flex: none; }
+.bell-btn { position: relative; display: grid; place-items: center; width: 40px; height: 36px; padding: 0; }
+.bell-n { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; background: var(--bad); color: var(--surface); }
+.bell-n.zero { background: var(--surface-2); color: var(--muted); }
+.bell-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; width: min(420px, calc(100vw - 28px)); max-height: calc(100dvh - 150px); overflow-y: auto; }
+.bell-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-size: 13.5px; }
+.bell-head .btn-sm { margin-left: auto; }
+.bell-item { display: grid; gap: 2px; padding: 12px 14px; border-top: 1px solid var(--border); line-height: 1.45; overflow-wrap: anywhere; }
+.bell-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.bell-undo { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bell-empty, .bell-foot { margin: 0; padding: 12px 14px; border-top: 1px solid var(--border); font-size: 13px; }
+.bell-menu .error { margin: 0 14px 10px; }
+
+/* 用人主管 */
+.hm { margin: 12px 0; }
+.hm-person { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.hm-person:first-of-type { border-top: 0; padding-top: 0; }
+.hm-score { font-size: 24px; font-weight: 700; text-align: center; }
+.hm-main { overflow-wrap: anywhere; }
+.hm-main summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.hm-main ul { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; }
+.hm-actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; text-align: center; }
+.hm-note { padding: 6px 10px; border-radius: 6px; margin: 6px 0; }
+.hm-sent { margin-top: 6px; display: grid; gap: 4px; }
+.hm-guesses { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; }
+.hm-to { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.hm-form { display: grid; gap: 6px; margin-top: 12px; }
+.hm-form textarea { font: inherit; width: 100%; resize: vertical; }
+.hm-check { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0 0 10px; }
+.hm-check dt { color: var(--muted); } .hm-check dd { margin: 0; overflow-wrap: anywhere; }
+.hm-body { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: var(--surface-2); padding: 10px; border-radius: 6px; }
+@media (max-width: 640px) { .hm-person { grid-template-columns: 40px minmax(0, 1fr); } .hm-actions { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; } }

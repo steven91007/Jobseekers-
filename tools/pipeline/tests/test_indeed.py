@@ -84,8 +84,8 @@ class Search(Base):
         self.assertEqual((j["url"], j["indeed_url"], j["jd"].posted), ("https://to.indeed.com/link1",) * 2 + (DAY.isoformat(),))
         self.assertTrue(j["jd"].startswith("You build Python"))
         self.assertNotIn("Job Id", j["jd"])
-        self.assertAlmostEqual(r["cost"], 0.4)
-        self.assertEqual((r["errors"], self.ran), ([], ["de1", "de2", "other", "au"]))
+        self.assertAlmostEqual(r["cost"], 0.5)
+        self.assertEqual((r["errors"], self.ran), ([], ["de1", "de2", "other", "au", "ae"]))
 
     def test_home_office_is_remote(self):
         j, = self.search(stream([listing(1, place="Home Office")], {1: JD}))["jobs"]
@@ -123,24 +123,24 @@ class Search(Base):
 class Limits(Base):
     def test_sessions_run_one_after_another_with_a_pause(self):
         self.search()
-        self.assertEqual(len(self.slept), 3)
+        self.assertEqual(len(self.slept), 4)
         self.assertEqual((I.next_minute(120), I.next_minute(179)), (61, 2))
 
     def test_a_refused_session_is_tried_again_the_next_minute(self):
         r = self.search(LIMITED, LIMITED, stream([listing(1)], {1: JD}))
         self.assertEqual((len(r["jobs"]), r["errors"]), (1, []))
-        self.assertEqual((self.ran, len(self.slept)), (["de1"] * 3 + ["de2", "other", "au"], 5))
+        self.assertEqual((self.ran, len(self.slept)), (["de1"] * 3 + ["de2", "other", "au", "ae"], 6))
         self.assertTrue(all(1 <= s <= 61 for s in self.slept))
 
     def test_a_session_that_is_always_refused_ends_the_search(self):
         r = self.search(stream([listing(1)], {1: JD}), *[LIMITED] * 9)
         self.assertEqual(self.ran, ["de1"] + ["de2"] * I.TRIES)
         self.assertEqual(len(r["jobs"]), 1)  # what was found before stays
-        self.assertEqual(r["errors"], ["Indeed 的呼叫額度一直是滿的,這次沒有搜尋:de2、other、au"])
+        self.assertEqual(r["errors"], ["Indeed 的呼叫額度一直是滿的,這次沒有搜尋:de2、other、au、ae"])
 
     def test_a_job_text_cannot_fake_a_refusal(self):
         r = self.search(stream([listing(1)], {1: JD + "Handle errors such as rate limit exceeded.\n"}))
-        self.assertEqual((len(r["jobs"]), len(self.ran)), (1, 4))
+        self.assertEqual((len(r["jobs"]), len(self.ran)), (1, 5))
         self.assertFalse(I.parse(stream([listing(1)], {1: JD + "rate limit exceeded"}))["refused"])
 
     def test_failures_are_lines_and_the_other_sessions_count(self):

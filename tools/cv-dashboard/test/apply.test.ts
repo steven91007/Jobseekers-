@@ -18,6 +18,7 @@ process.env.CV_DASHBOARD_DATA = dataDir;
 process.env.CLAUDE_BIN = path.resolve(__dirname, "fixtures/fake-claude.mjs");
 process.env.CV_SHEET_PUSH = path.resolve(__dirname, "fixtures/fake-sheet-push.py");
 process.env.FAKE_SHEET_OUT = sheetOut;
+process.env.POSTING_CHECK = path.resolve(__dirname, "fixtures/fake-posting.py");
 process.env.APPLY_BROWSER_CMD = "echo fake browser up";
 process.env.JOB_APPLY_PLUGIN_ROOT = "/opt/fake/job-apply";
 process.env.APPLY_CDP_PORT = String(CDP_PORT);
@@ -170,6 +171,37 @@ describe("Auto apply: fill run", () => {
     i = await info("Mapbox");
     expect(i.status).toMatchObject({ state: "failed", submitted: false, url: "https://example.test/mapbox" });
     expect(i.screenshots).toEqual([]); // previous attempt's outputs were cleared
+  });
+
+  it("a closed posting is not filled, unless the candidate says it is still there; a sent application is never filled again", async () => {
+    // a link typed in by the candidate that does not open says nothing about the job
+    let res = await post("Mapbox/apply", { url: "https://example.test/gone" });
+    expect(res.status).toBe(409);
+    expect((await info("Mapbox")).status?.state).not.toBe("job_closed");
+
+    writeFileSync(path.join(dataDir, "apply", "Mapbox", "url.txt"), "https://example.test/gone\n");
+    res = await post("Mapbox/apply", {});
+    const body = await res.json();
+    expect([res.status, body.code]).toEqual([409, "closed"]);
+    expect(body.error).toContain("404");
+    expect((await info("Mapbox")).status).toMatchObject({ state: "job_closed", submitted: false });
+    expect((await info("Mapbox")).canSubmit).toBe(false);
+    await fill("Mapbox", { url: "https://example.test/gone", force: true });
+    expect((await info("Mapbox")).status.state).toBe("filled_awaiting_confirm");
+
+    process.env.FAKE_APPLY_STATE = "job_closed"; // the run itself sees that the job is gone
+    await fill("Mapbox", { url: "https://example.test/mapbox" });
+    expect((await info("Mapbox")).status.state).toBe("job_closed");
+
+    const file = path.join(dataDir, "apply", "Mapbox", "status.json");
+    const st = JSON.parse(readFileSync(file, "utf-8"));
+    writeFileSync(file, JSON.stringify({ ...st, state: "submit_uncertain" }));
+    res = await post("Mapbox/apply", { url: "https://example.test/mapbox" });
+    expect([res.status, (await res.json()).code]).toEqual([409, "uncertain"]);
+    writeFileSync(file, JSON.stringify({ ...st, state: "submitted", submitted: true }));
+    res = await post("Mapbox/apply", { url: "https://example.test/mapbox", force: true });
+    expect([res.status, (await res.json()).code]).toEqual([409, "applied"]);
+    rmSync(file);
   });
 
   it("validates URL, application, origin; submit needs the explicit confirmation", async () => {

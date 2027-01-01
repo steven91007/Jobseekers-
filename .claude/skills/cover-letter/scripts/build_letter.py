@@ -27,7 +27,7 @@ P3_OPENING = ("Your international orientation and diverse team fascinate me, sin
 P2_START = "As you will see from my CV,"
 MOVE_RE = re.compile(r"(plan to move to )([A-Z][A-Za-z ]+?)( on )")
 # no move date for these countries (candidate's rule, CONF-av2): the date is the move to Germany, and a visa comes first
-NO_DATE = {"Australia"}
+NO_DATE = {"Australia", "the United Arab Emirates", "United Arab Emirates"}
 MOVE_DATE_RE = re.compile(r"\bI plan to move to [A-Z][A-Za-z ]+? on [A-Z][a-z]+ \d{1,2}(?:st|nd|rd|th)?, \d{4}")
 VISA_LINE = "I do not need visa sponsorship."
 # candidate's visa position per destination (CONF-i3); other countries must be confirmed first
@@ -35,10 +35,12 @@ VISA = {"Germany": VISA_LINE, "the Netherlands": VISA_LINE, "Netherlands": VISA_
         "Australia": "I will need visa sponsorship.",  # CONF-av1
         "the United Kingdom": "I will need visa sponsorship.", "United Kingdom": "I will need visa sponsorship.",
         # Czech Republic: the candidate chose to leave the visa sentence out (CONF-aq2, 2026-11-04)
-        "the Czech Republic": "", "Czech Republic": "", "Czechia": ""}
+        "the Czech Republic": "", "Czech Republic": "", "Czechia": "",
+        # Abu Dhabi, Dubai: no visa sentence until the candidate confirms one (added to the search 2027-01-01)
+        "the United Arab Emirates": "", "United Arab Emirates": ""}
 HEADER_GAP = 30  # spaces between title and e-mail in the template header line
 # "colleagues across …" (paragraph 3) follows the destination (candidate's rule, CONF-ak1):
-# Germany → no Netherlands; the Netherlands, the United Kingdom, Ireland, Australia → all three regions.
+# Germany → no Netherlands; the Netherlands, the United Kingdom, Ireland, Australia, the Emirates → all three regions.
 REGIONS_TPL = "Germany, the Netherlands, and Asia"
 REGIONS = {"Germany": "Germany and Asia"}
 

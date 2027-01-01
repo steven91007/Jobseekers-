@@ -1,6 +1,6 @@
 ---
 name: indeed-search
-description: 查 Indeed — 透過 Indeed 官方連接器搜尋德國、荷蘭、愛爾蘭、英國、澳洲的 AI Engineer 與 Python 後端職缺,依每日流程同一套規則過濾並列出編號清單;使用者確認後才評分並寫入每日職缺 Sheet。Use when the user says "查 Indeed", "查indeed", "indeed 搜尋", "search Indeed", "/indeed-search", or says "寫入 1,3" after such a list.
+description: 查 Indeed — 透過 Indeed 官方連接器搜尋德國、荷蘭、愛爾蘭、英國、澳洲、阿布達比、杜拜的 AI Engineer 與 Python 後端職缺,依每日流程同一套規則過濾並列出編號清單;使用者確認後才評分並寫入每日職缺 Sheet。Use when the user says "查 Indeed", "查indeed", "indeed 搜尋", "search Indeed", "/indeed-search", or says "寫入 1,3" after such a list.
 argument-hint: "[--hours 168]"
 ---
 
@@ -12,7 +12,7 @@ argument-hint: "[--hours 168]"
 wsl.exe --cd /mnt/e/PythonProject/LinkedinJobSearcher -- bash -lc 'python3 .claude/skills/daily-job-tracker/scripts/indeed.py'
 ```
 
-1. **搜尋**:執行 `$I`(預設過去 7 天;使用者說「兩週」就加 `--hours 336`)。四組搜尋依序跑,額度滿時每分鐘重試一次,可能要十幾分鐘:在背景執行。這一步不寫 Sheet。
+1. **搜尋**:執行 `$I`(預設過去 7 天;使用者說「兩週」就加 `--hours 336`)。五組搜尋依序跑,額度滿時每分鐘重試一次,可能要十幾分鐘:在背景執行。這一步不寫 Sheet。
 2. **回報**:照編號列出每筆的日期、公司、職稱、地點、連結,標出「可能需要德語」的,再附上排除原因與費用。輸出有「問題:」時照實說。
 3. **寫入**:使用者指定編號或說「寫入」後,才執行 `$I --write 1,3 --live`(全部用 `--write all --live`)。編號對應最近一次清單。它會評分、排除需要德語的、寫入每日職缺;回報每筆結果與分數。
 

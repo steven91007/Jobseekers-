@@ -1,3 +1,4 @@
+import type { HmView, MailPreview } from "../shared/hm";
 import type {
   ApplicationDetail,
   ApplicationRow,
@@ -17,7 +18,9 @@ import type {
   MockStage,
 } from "../shared/types";
 import type { LiveInput, LiveTab } from "../shared/live";
-import type { DailyRow, Decision, InterestAppendResult, InterestRow, MakeJob, PipelineList, SubmissionRow } from "../shared/pipeline";
+import type { DailyRow, Decision, FormMailList, InterestAppendResult, InterestRow, MakeJob, PhdList, PipelineList, SubmissionRow } from "../shared/pipeline";
+import type { Interview, TrackerDump } from "../shared/report";
+import type { TodoList } from "../shared/todo";
 import type { FormMemory, FormSuggestResult, FormView } from "../shared/form";
 
 export class ApiError extends Error {
@@ -54,6 +57,10 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ questions }),
     }),
+  hm: (jd: string) => request<HmView>(`/api/applications/${encodeURIComponent(jd)}/hm`),
+  hmDo: (jd: string, action: "find" | "email" | "free" | "draft" | "send" | "look" | "check" | "stop" | "remove", body: Record<string, unknown> = {}) =>
+    request<HmView>(`/api/applications/${encodeURIComponent(jd)}/hm/${action}`, post(body)),
+  hmPrepare: (jd: string, body: Record<string, unknown>) => request<MailPreview>(`/api/applications/${encodeURIComponent(jd)}/hm/prepare`, post(body)),
   applications: () => request<ApplicationRow[]>("/api/applications"),
   application: (jd: string) => request<ApplicationDetail>(`/api/applications/${encodeURIComponent(jd)}`),
   pick: (jd: string) => request<PickSuggestion>(`/api/applications/${encodeURIComponent(jd)}/pick`),
@@ -62,11 +69,11 @@ export const api = {
   sotLeads: (jd: string) => request<SotLeadsResult>(`/api/applications/${encodeURIComponent(jd)}/sot-leads`),
   applyInfo: (jd: string) =>
     request<ApplyInfo & { runId: string | null; runStatus: RunStatus | null }>(`/api/applications/${encodeURIComponent(jd)}/apply`),
-  startApply: (jd: string, url: string) =>
+  startApply: (jd: string, url: string, force = false) =>
     request<{ runId: string; position: number; status: RunStatus; url: string }>(`/api/applications/${encodeURIComponent(jd)}/apply`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, force }),
     }),
   form: (jd: string) => request<FormView>(`/api/applications/${encodeURIComponent(jd)}/apply/form`),
   answerForm: (jd: string, key: string, answer: string[], remember: boolean) =>
@@ -117,6 +124,18 @@ export const api = {
   pipelineDaily: (cached = false) => request<PipelineList<DailyRow>>(`/api/pipeline/daily${cached ? "?cached=1" : ""}`),
   pipelineInterest: (cached = false) => request<PipelineList<InterestRow>>(`/api/pipeline/interest${cached ? "?cached=1" : ""}`),
   pipelineSubmissions: (cached = false) => request<PipelineList<SubmissionRow>>(`/api/pipeline/submissions${cached ? "?cached=1" : ""}`),
+  todo: () => request<TodoList>("/api/pipeline/todo"),
+  /** Mails that ask for another form; scan reads the last days of Gmail (up to a minute). */
+  formMail: () => request<FormMailList>("/api/pipeline/form-mail"),
+  formMailScan: () => request<FormMailList>("/api/pipeline/form-mail/scan", post({})),
+  formMailDone: (id: string, undo = false) => request<FormMailList>("/api/pipeline/form-mail/done", post({ id, undo })),
+  pipelinePhd: () => request<PhdList>("/api/pipeline/phd"),
+  /** 狀態 of an application, or of a posting that has none yet (it then gets its row). */
+  pipelineStatus: (b: { url: string; row?: number; company: string; title: string; city: string; country: string; type: string; status: string; from?: string }) =>
+    request<{ url: string; row: number; status: string }>("/api/pipeline/status", post(b)),
+  history: (fresh = false) => request<TrackerDump>(`/api/pipeline/history${fresh ? "?fresh=1" : ""}`),
+  saveInterview: (b: Interview & { app: number }) => request<{ sheet: boolean }>("/api/pipeline/history/interview", post(b)),
+  setEventDate: (id: number, on_date: string) => request<{ ok: boolean }>("/api/pipeline/history/date", post({ id, on_date })),
   pipelineDecision: (url: string, decision: Decision) =>
     request<{ url: string; row: number }>("/api/pipeline/daily/decision", {
       method: "POST",

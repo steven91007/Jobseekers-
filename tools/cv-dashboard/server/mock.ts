@@ -125,6 +125,9 @@ export function llmArgv(system: string, prompt: string, schema: object, model: s
 
 type Llm = (system: string, prompt: string, schema: object, model: string) => Promise<any>;
 
+/** What the model calls of this process cost so far. */
+export const llmSpent = { usd: 0 };
+
 export const callLlm: Llm = (system, prompt, schema, model) =>
   new Promise((resolve, reject) => {
     const env: NodeJS.ProcessEnv = { ...process.env };
@@ -139,6 +142,7 @@ export const callLlm: Llm = (system, prompt, schema, model) =>
       clearTimeout(t);
       try {
         const d = JSON.parse(out);
+        llmSpent.usd += Number(d.total_cost_usd) || 0;
         if (d.is_error || !d.structured_output) throw new Error(String(d.result ?? "no structured output").slice(0, 300));
         resolve(d.structured_output);
       } catch (e) {

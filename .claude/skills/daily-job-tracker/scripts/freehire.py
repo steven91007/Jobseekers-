@@ -6,13 +6,14 @@ failure returns no jobs plus an error that the daily summary shows; the run neve
 
 Queries: AI / ML / LLM titles, Python backend / platform titles, and German job titles (KI-Ingenieur,
 Softwareentwickler Python …). A German title does not mean the job needs German; `posting_language=en` keeps only
-postings written in English and german_gate.py still reads each JD. Countries DE / NL / IE / GB / AU, the last N days.
+postings written in English and german_gate.py still reads each JD. Countries DE / NL / IE / GB / AU and Abu Dhabi / Dubai, the last N days.
 Titles at Staff / Lead / Principal / Head / Director / Manager level (and internships) are dropped here, the same
 rule as the skill. Each country is queried on its own: one combined query let ~900 UK hits crowd Germany out of the
 top 50 (2026-11-09: 2 DE jobs combined, 28 per country). Aggregator redirect pages with a truncated description
 (whatjobs, adzuna) are dropped. At most PIPELINE_FREEHIRE_MAX (25) jobs a day reach scoring, Germany first, then
 NL, IE, UK, newest first; the rest are counted, not scored. Australia (candidate, 2026-12-25) has 5 places of its own:
-as the last country it would never get one of the 25.
+as the last country it would never get one of the 25. Abu Dhabi and Dubai (candidate, 2027-01-01) have 5 each, and each
+is asked for on its own, or Dubai (twice as many jobs) would crowd Abu Dhabi out. By city only: the API joins a country and a city with OR.
 
 Since 2026-11-27 the API leaves `url` empty and offers only a redirect (/api/v1/go/…) that robots.txt closes to programs.
 direct_url() builds the posting's own link from `source` + `external_id`; where that is not possible the job's freehire
@@ -35,8 +36,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 API = os.environ.get("FREEHIRE_API_URL", "https://freehire.me").rstrip("/") + "/api/v1/agent/jobs/search"
 UA = "job-pipeline (personal use; freehire source)"
-COUNTRIES = {"de": "德國", "nl": "荷蘭", "ie": "愛爾蘭", "gb": "英國", "au": "澳洲"}
-OWN_PLACES = {"澳洲": 5}  # jobs a day and source, outside the shared cap
+COUNTRIES = {"de": "德國", "nl": "荷蘭", "ie": "愛爾蘭", "gb": "英國", "au": "澳洲", "ae": "阿聯酋"}
+CITIES = {"ae": [["Abu Dhabi", "Abu Dhabi Emirate", "Abu Dhabi City", "Masdar City"],  # only these two cities, one query each
+                 ["Dubai", "Dubai Internet City", "Dubai Silicon Oasis", "Dubai International Financial Centre", "Business Bay"]]}
+OWN_PLACES = {"澳洲": 5, "Abu Dhabi": 5, "Dubai": 5}  # jobs a day and source, outside the shared cap
 QUERIES = [  # uppercase OR, at most 5 alternatives per query (the API's limit)
     "title:AI engineer OR title:machine learning engineer OR title:ML engineer OR title:LLM engineer OR title:applied AI",
     "title:AI platform OR title:MLOps OR title:agent engineer OR title:GenAI OR title:computer vision engineer",
@@ -153,14 +156,18 @@ def to_job(j):
         return None
     if str(enr.get("seniority") or "").lower() in EXCLUDED_SENIORITY or j.get("requires_clearance") or enr.get("requires_clearance"):
         return None
-    country = next((COUNTRIES[c] for c in (j.get("countries") or []) if c in COUNTRIES), None)
+    import careers  # here, not above: careers imports this module
+    cities = j.get("cities") or []
+    where = [*cities, str(j.get("location") or "")]
+    country = next((COUNTRIES[c] for c in COUNTRIES if c in (j.get("countries") or [])  # our order: Germany first
+                    and (c not in CITIES or any(careers.uae_city(w) for w in where))), None)
     if not country:
         return None
-    cities = j.get("cities") or []
     city = cities[0] if cities else str(j.get("location") or "").split(",")[0].strip()
     if len(j.get("countries") or []) > 1:  # "San Francisco" is not where the Australian opening is
-        import careers  # here, not above: careers imports this module
         city = next((c for c in cities if careers.country_of(c) == country), "")
+    if country == "阿聯酋":  # also listed as "Abu Dhabi Emirate" or "Business Bay"
+        city = careers.uae_city(" / ".join(where))
     posted = str(j.get("posted_at") or "")[:10] or None
     return {"company": str(j.get("company") or "").strip(), "title": title, "url": clean_url(url),
             "city": city,
@@ -168,12 +175,19 @@ def to_job(j):
             "posted": posted, "linkedin_url": "", "jd": str(j.get("description") or "")[:JD_LIMIT], "source": "freehire"}
 
 
+def areas(c):
+    """The API's place filters for one of COUNTRIES, one search each."""
+    return [{"cities": x} for x in CITIES[c]] if c in CITIES else [{"countries": [c]}]
+
+
 def places(cap):
-    """take(job) → True while the job's country still has a place: OWN_PLACES countries their own, the others share `cap`."""
+    """take(job) → True while the job's place still has room: OWN_PLACES countries and cities their own, the others share `cap`."""
+    import careers
     left = {**OWN_PLACES, None: cap}
 
     def take(job):
-        k = job["country"] if job["country"] in OWN_PLACES else None
+        k = careers.uae_city(job["city"]) or "Dubai" if job["country"] == "阿聯酋" else job["country"]
+        k = k if k in OWN_PLACES else None
         left[k] -= 1
         return left[k] >= 0
     return take
@@ -186,8 +200,8 @@ def search(hours=48, queries=QUERIES, countries=COUNTRIES, limit=50, cap=None, g
     days = max(1, math.ceil(hours / 24))
     found, seen, errors, raw, by_country = {c: [] for c in countries}, set(), [], 0, {}
     for c in countries:
-        for q in queries:
-            params = {"q": q, "countries": [c], "posted_within_days": days, "limit": limit,
+        for q, area in [(q, a) for a in areas(c) for q in queries]:
+            params = {"q": q, **area, "posted_within_days": days, "limit": limit,
                       "description_format": "text", "posting_language": "en"}
             try:
                 data = (getter(params) or {}).get("data") or []
@@ -206,7 +220,7 @@ def search(hours=48, queries=QUERIES, countries=COUNTRIES, limit=50, cap=None, g
                 found[c].append(job)
         by_country[countries[c]] = len(found[c])
     jobs = []
-    for c in countries:  # dict order = priority: DE, NL, IE, GB, AU
+    for c in countries:  # dict order = priority: DE, NL, IE, GB, AU, AE
         jobs += sorted(found[c], key=lambda j: j["posted"] or "", reverse=True)
     kept = list(filter(places(cap), jobs))
     dropped = len(jobs) - len(kept)
@@ -218,11 +232,11 @@ def search(hours=48, queries=QUERIES, countries=COUNTRIES, limit=50, cap=None, g
 def boards(days=30, pages=4, getter=get):
     """{(platform, slug): company} of the careers pages behind the relevant jobs of the last `days` days."""
     def page(a):
-        return (getter({"q": a[1], "countries": [a[0]], "posted_within_days": days, "limit": 50, "offset": 50 * a[2],
+        return (getter({"q": a[1], **a[0], "posted_within_days": days, "limit": 50, "offset": 50 * a[2],
                         "posting_language": "en"}) or {}).get("data") or []
     out = {}
     with ThreadPoolExecutor(4) as pool:
-        for data in pool.map(page, [(c, q, n) for c in COUNTRIES for q in QUERIES for n in range(pages)]):
+        for data in pool.map(page, [(area, q, n) for c in COUNTRIES for area in areas(c) for q in QUERIES for n in range(pages)]):
             for j in data:
                 if board_of(j) and title_ok(str(j.get("title") or "")):
                     out.setdefault(board_of(j), str(j.get("company") or ""))

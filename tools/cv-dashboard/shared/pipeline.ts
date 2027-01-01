@@ -3,6 +3,9 @@
 
 export type JobType = "AI agent" | "ML learning" | "automation" | "";
 export type Decision = "未確認" | "是" | "否";
+/** 狀態 in 投遞表單, in the order of an application (sheets_api.py STATUSES). */
+export const STATUSES = ["準備中", "履歷送出", "第一關面試", "第二關面試", "第三關面試", "第四關面試", "第五關面試", "收到Offer", "被拒絕", "主動拒絕", "職缺已關閉"];
+export const JOB_CLOSED = "職缺已關閉";
 export const DECISIONS: Decision[] = ["未確認", "是", "否"];
 
 interface SheetRowBase {
@@ -116,4 +119,62 @@ export interface MakeJob {
   state: "queued" | "running" | "done" | "failed";
   at: string;
   message: string;
+}
+
+/** One PhD post of the phd-search report. Dates are "" when the page does not give them. */
+export interface PhdRow {
+  /** How well it fits AI / computer science, by keywords: 高 | 中. */
+  fit: string;
+  country: string;
+  /** 大學 | AI 研究中心 | … */
+  group: string;
+  university: string;
+  title: string;
+  posted: string;
+  deadline: string;
+  german: string;
+  kind: string;
+  words: string;
+  url: string;
+  /** Day of the report it was last in. */
+  seen: string;
+}
+
+export interface PhdList {
+  rows: PhdRow[];
+  /** Day of the newest report; "" = no report found. */
+  date: string;
+}
+
+/** Something that waits for the candidate (form_mail.py): a mail, or an interview of the next 7 days. */
+export interface FormMail {
+  /** Gmail message id, or cal… for an interview. */
+  id: string;
+  /** form: asks for another form · mail: needs a look (see what) · ack: the company has the application · interview. */
+  kind?: "form" | "mail" | "ack" | "interview";
+  what?: string;
+  /** The judge is at least 95 % sure of `what`. */
+  sure?: boolean;
+  /** The posting, to find its 投遞表單 row. */
+  url?: string;
+  /** "2027-01-01T13:40" */
+  date: string;
+  subject: string;
+  company: string;
+  title: string;
+  /** Dashboard application key; null = no application found for it. */
+  jd: string | null;
+  status: string;
+  /** Only an address on a known recruiting or form service; "" = open the mail. */
+  link: string;
+  /** When the candidate marked it as filled in. */
+  done: string | null;
+}
+
+export interface FormMailList {
+  /** Last time the mailbox was read; null = never. */
+  checked: string | null;
+  items: FormMail[];
+  /** Applications without an answer for more than 10 days (and up to 45). */
+  followups?: number;
 }

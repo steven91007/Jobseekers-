@@ -3,7 +3,7 @@
 // Tailscale); "Confirm & submit" (two confirmations) is the only way the application gets submitted.
 import { useCallback, useEffect, useState } from "react";
 import type { ApplyField, ApplyInfo, RunStatus } from "../../shared/types";
-import { api } from "../api";
+import { ApiError, api } from "../api";
 import { FormPanel, blankRequired as formBlanks, unchecked, useForm } from "./FormPanel";
 import { LiveBrowser } from "./LiveBrowser";
 import { Badge, Modal } from "./ui";
@@ -35,23 +35,29 @@ export function useApplyInfo(jd: string, reloadKey: number) {
   return { info, error, reload: load };
 }
 
-export function ApplyButton({ jd, company, info, onStarted }: { jd: string; company: string; info: Info | null; onStarted: (runId: string) => void }) {
+export function ApplyButton({ jd, company, info, onStarted, onRefused }: { jd: string; company: string; info: Info | null; onStarted: (runId: string) => void; onRefused?: () => void }) {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  /** Why the server did not start: "closed" and "uncertain" can be overruled after a look, "applied" not. */
+  const [stop, setStop] = useState<string | null>(null);
   const live = info?.runStatus === "running" || info?.runStatus === "queued";
   const submitted = info?.status?.state === "submitted";
 
-  const start = async () => {
+  const start = async (force = false) => {
     setBusy(true);
     setErr(null);
+    setStop(null);
     try {
-      const r = await api.startApply(jd, url.trim());
+      const r = await api.startApply(jd, url.trim(), force);
       setOpen(false);
       onStarted(r.runId);
     } catch (e) {
       setErr(String((e as Error).message ?? e));
+      const code = e instanceof ApiError ? String(e.body.code ?? "") : "";
+      setStop(code || null);
+      if (code) onRefused?.();
     } finally {
       setBusy(false);
     }
@@ -63,13 +69,14 @@ export function ApplyButton({ jd, company, info, onStarted }: { jd: string; comp
         onClick={() => {
           setUrl(info?.url ?? "");
           setErr(null);
+          setStop(null);
           setOpen(true);
         }}
         className="btn-primary"
-        disabled={!info || live || info.submitting || !info.cvPdf}
-        title={info && !info.cvPdf ? "這份申請沒有履歷 PDF" : "打開應徵表單並填好;絕不送出"}
+        disabled={!info || live || info.submitting || !info.cvPdf || submitted}
+        title={submitted ? "已經送出,不會再投一次" : info && !info.cvPdf ? "這份申請沒有履歷 PDF" : "打開應徵表單並填好;絕不送出"}
       >
-        {live ? "填表中…" : info?.status && !submitted ? "重新自動填表" : "自動填表"}
+        {live ? "填表中…" : submitted ? "已投遞" : info?.status ? "重新自動填表" : "自動填表"}
       </button>
       {open && info && (
         <Modal
@@ -77,16 +84,11 @@ export function ApplyButton({ jd, company, info, onStarted }: { jd: string; comp
           onClose={() => setOpen(false)}
           closeLabel="關閉"
           actions={
-            <button className="btn-primary" onClick={start} disabled={busy || !url.trim()}>
-              {busy ? "啟動中…" : "填寫表單(不送出)"}
+            <button className="btn-primary" onClick={() => start(stop === "closed" || stop === "uncertain")} disabled={busy || !url.trim() || stop === "applied"}>
+              {busy ? "檢查職缺中…" : stop === "closed" ? "職缺還在,還是要填" : stop === "uncertain" ? "確定沒送出,重新填" : "填寫表單(不送出)"}
             </button>
           }
         >
-          {submitted && (
-            <p className="badge-warn" style={{ padding: 6 }}>
-              這份申請已在 {new Date(info.status!.submittedAt ?? info.status!.finishedAt).toLocaleString()} 送出。再填一次不會送出任何東西,但請三思。
-            </p>
-          )}
           <p>
             Claude 會在你電腦上的投遞瀏覽器打開這個職缺,用你的履歷和以前的回答填表,約 2 分鐘。它<b>絕不送出</b>。
             沒看過的題目會留給你,你在這個網頁直接選,再自己按<b>確認並送出</b>。
@@ -114,6 +116,7 @@ export function ApplyButton({ jd, company, info, onStarted }: { jd: string; comp
               )}
               {info.coverLetter?.available && info.coverLetter.own === false && <b> 注意:這是同公司另一個職缺的信</b>}
             </li>
+            <li>開始前會先看職缺還在不在、有沒有投過。已關閉就不填,並把狀態改成「職缺已關閉」。</li>
             <li>遇到登入、CAPTCHA 或 MFA 會停下;這些要你在電腦前完成。</li>
           </ul>
           {err && <p className="badge-bad" style={{ padding: 6 }}>{err}</p>}
@@ -130,6 +133,7 @@ const STATE_TONE: Record<string, string> = {
   blocked_login: "badge-warn",
   blocked_captcha: "badge-warn",
   blocked_mfa: "badge-warn",
+  job_closed: "badge-neutral",
   submit_uncertain: "badge-warn",
   failed: "badge-bad",
   submit_failed: "badge-bad",
@@ -141,6 +145,7 @@ const STATE_LABEL: Record<string, string> = {
   blocked_login: "卡住:需要登入",
   blocked_captcha: "卡住:CAPTCHA",
   blocked_mfa: "卡住:MFA",
+  job_closed: "職缺已關閉,沒有投遞",
   submit_uncertain: "已送出?(沒看到確認訊息)",
   failed: "填表失敗",
   submit_failed: "送出失敗",
@@ -244,7 +249,7 @@ export function ApplyStatusPanel({ jd, info, error, onChanged }: { jd: string; i
 
       {(s?.blocker || info.help || s?.submitError || s?.notes) && (
         <div style={{ marginTop: 6, fontSize: 13 }}>
-          {s?.blocker && <div className="badge-warn" style={{ padding: "4px 6px" }}>卡住原因:{s.blocker}</div>}
+          {s?.blocker && <div className="badge-warn" style={{ padding: "4px 6px" }}>{s.state === "job_closed" ? "看到的原因" : "卡住原因"}:{s.blocker}</div>}
           {s?.submitError && <div className="badge-bad" style={{ padding: "4px 6px", marginTop: 4 }}>{s.submitError}</div>}
           {info.help && <div className="muted" style={{ marginTop: 4 }}>在電腦前:{info.help}</div>}
           {s?.notes && <div className="faint" style={{ marginTop: 4 }}>備註:{s.notes}</div>}

@@ -21,6 +21,9 @@ Steps
               PIPELINE_MAX_CV (5) per day. Per job: headless /tailor-cv (apply) + /cover-letter → Notion 投遞紀錄 row
               with both PDFs → submissions_append (投遞表單) → 處理狀態=已產 CV + links. A failure is logged and the
               job retried next day; after PIPELINE_MAX_ATTEMPTS (2) failures 處理狀態=失敗.
+     phd      `python -m phd` (universities and institutes in Germany and the Netherlands, no model) → reports/phd_<date>.xlsx,
+              shown under 博士 on the dashboard. Once per day; PIPELINE_PHD=0 turns it off.
+     tracker  the Sheet's 狀態 changes → dated events in data/pipeline/tracker.db (tracker_db.py), one backup a day.
   d) summary  dated child page under Notion GERMAN PLAN + the same text on stdout.
 
 Idempotent: data/pipeline/runs/<date>.json records each step and each job's sub-steps (cv → notion → sheet), so
@@ -36,9 +39,12 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -59,6 +65,7 @@ import proc  # noqa: E402
 import push_to_sheet as sheet  # noqa: E402
 import referral  # noqa: E402
 import score_jobs  # noqa: E402
+import tracker_db  # noqa: E402
 from proc import claude_env  # noqa: E402
 
 REPO = HERE.parents[3]
@@ -263,7 +270,7 @@ Language: a job that needs German (any level, or a JD written in German that doe
 or language skills word for word, with the heading it sits under, and copy those sentences into "jd" unchanged. A
 fetch summary can turn "Fluent in German and English" into "German is a plus", so never paraphrase them.
 End your final message with ONE fenced ```json block:
-{{"jobs": [{{"company": "", "title": "", "url": "", "city": "", "country": "德國|荷蘭|英國|愛爾蘭|澳洲", "mode": "Hybrid|Remote|On-site|未註明",
+{{"jobs": [{{"company": "", "title": "", "url": "", "city": "", "country": "德國|荷蘭|英國|愛爾蘭|澳洲|阿聯酋", "mode": "Hybrid|Remote|On-site|未註明",
 "posted": "YYYY-MM-DD", "linkedin_url": "", "jd": ""}}], "skipped": [{{"company": "", "title": "", "reason": ""}}],
 "sources": ["url", …]}}"""
 
@@ -437,6 +444,7 @@ CITY_WORDS = {"berlin", "munich", "münchen", "hamburg", "frankfurt", "cologne",
               "dresden", "nuremberg", "nürnberg", "hannover", "amsterdam", "rotterdam", "eindhoven", "utrecht", "the", "hague",
               "london", "manchester", "edinburgh", "glasgow", "cambridge", "bristol", "dublin", "cork", "galway", "remote",
               "sydney", "melbourne", "brisbane", "perth", "adelaide", "canberra", "australia",
+              "abu", "dhabi", "dubai", "uae",
               "germany", "deutschland", "netherlands", "uk", "ireland", "hybrid", "onsite", "m", "w", "d", "f", "x", "gn", "all",
               "genders", "mwd", "fmd", "mfd", "wmd", "fmx"}
 
@@ -1066,6 +1074,8 @@ def summary_markdown(ctx):
              "- Notion 同步:" + "、".join(f"{t} 新增 {x.get('created', 0)} / 更新 {x.get('updated', 0)}"
                                          for t, x in led.get("notion", {}).items()),
              f"- 今日 Claude/Codex 花費(估):${ctx.cost:.2f}"]
+    if led.get("phd", {}).get("done"):
+        lines.append(f"- 博士職缺:{led['phd']['open']} 筆開放中,近 7 天新刊登 {led['phd']['recent']} 筆(在 dashboard 的「博士」)")
     if cfg.get("sheet_url"):
         lines.append(f"- Google Sheet:{cfg['sheet_url']}")
     low = [x for x in led.get("interest", {}).get("scored", []) if isinstance(x.get("score"), (int, float)) and x["score"] <= 4]
@@ -1110,6 +1120,52 @@ def summary_markdown(ctx):
     return "\n".join(lines)
 
 
+def phd_python():
+    return os.environ.get("PHD_PYTHON") or str(REPO / ".venv" / "bin" / "python")
+
+
+def phd_rows_in(text):
+    m = re.search(r"個來源,(\d+) 筆開放中,(\d+) 筆近", text)
+    return (int(m[1]), int(m[2])) if m else None
+
+
+def step_phd(ctx):
+    """Today's PhD posts. The report goes to a side folder first and is taken over only when it looks whole: after a night
+    without network the page keeps yesterday's list."""
+    st = ctx.ledger.step("phd")
+    if os.environ.get("PIPELINE_PHD") == "0" or not (ctx.live_fetch or os.environ.get("PHD_PYTHON")):
+        return
+    if st.get("done") and not ctx.force:
+        return
+    reports = Path(os.environ.get("PHD_REPORTS") or REPO / "reports")
+    with tempfile.TemporaryDirectory() as tmp:
+        t0 = time.time()
+        p = proc.run([phd_python(), "-m", "phd", "--out", tmp], env_int("PIPELINE_PHD_TIMEOUT", 2400), label="phd", cwd=REPO)
+        got = phd_rows_in(p.stdout)
+        if p.returncode or not got:
+            raise RuntimeError(f"博士搜尋失敗(exit {p.returncode}):{(p.stderr or p.stdout).strip()[-200:]}")
+        last = next((led["steps"]["phd"] for led in reversed(list(all_ledgers())) if led.get("steps", {}).get("phd", {}).get("open")), {})
+        if got[0] < last.get("open", 0) / 2:
+            raise RuntimeError(f"博士搜尋只讀到 {got[0]} 筆(上次 {last['open']} 筆),網路或網站可能有問題,保留上次的清單")
+        reports.mkdir(exist_ok=True)
+        for f in Path(tmp).glob("phd_*"):
+            shutil.copy2(f, reports / f.name)
+    st.update(done=True, open=got[0], recent=got[1])
+    ctx.log(f"phd: {got[0]} 筆開放中,{got[1]} 筆近 7 天({time.time() - t0:.0f} 秒)")
+    ctx.ledger.save()
+
+
+def step_tracker(ctx):
+    """Every 狀態 change since the last time → a dated event."""
+    if ctx.dry_run:
+        return
+    with closing(tracker_db.connect(DATA / "tracker.db")) as con:
+        out = tracker_db.sync(con, ctx.sheet.read("tracker_rows")["rows"])
+        tracker_db.backup(con)
+    ctx.ledger.step("tracker").update(out)
+    ctx.log(f"tracker: {out['applications']} 筆申請,新增 {out['new']},狀態變更 {out['changed']}")
+
+
 def step_summary(ctx):
     md = summary_markdown(ctx)
     print(md)
@@ -1140,7 +1196,7 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="no Claude/Codex calls; fake scores and CV results")
     ap.add_argument("--fixture-jobs", help="dry-run: search result JSON ({jobs:[…]} or a list)")
     ap.add_argument("--date", help="run date YYYY-MM-DD (default: today, Asia/Taipei)")
-    ap.add_argument("--only", choices=["search", "rescore", "sweep", "interest", "cv", "notion", "summary"], action="append")
+    ap.add_argument("--only", choices=["search", "rescore", "sweep", "interest", "cv", "phd", "notion", "tracker", "summary"], action="append")
     ap.add_argument("--drive-backfill", action="store_true",
                     help="upload the existing tailored CV / cover-letter PDFs to Drive (CV for referrals/<Company>/) and exit")
     ap.add_argument("--max-cv", type=int)
@@ -1206,10 +1262,10 @@ def main(argv=None):
                 ctx.log(f"summary: Notion 頁失敗: {e2}")
         ctx.ledger.save()
         return 2
-    steps = a.only or ["search", "rescore", "sweep", "interest", "cv", "notion", "summary"]
+    steps = a.only or ["search", "rescore", "sweep", "interest", "cv", "phd", "notion", "tracker", "summary"]
     for name, fn in (("search", step_search), ("rescore", step_rescore), ("sweep", step_sweep),
                      ("interest", step_interest), ("cv", step_cv),
-                     ("notion", step_notion),
+                     ("phd", step_phd), ("notion", step_notion), ("tracker", step_tracker),
                      ("summary", step_summary)):
         if name not in steps:
             continue
