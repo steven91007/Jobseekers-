@@ -50,6 +50,22 @@ class SheetActions(unittest.TestCase):
         self.assertIn("FILTER('興趣職缺'!A2:N", after["興趣職缺_依日期"]["formulas"][3][0])
         self.assertEqual(after["每日職缺_依日期"]["validations"][0][1], "DATE_IS_VALID_DATE")
 
+    def test_low_scores_are_hidden_but_kept(self):
+        rows = [{"company": f"C{i}", "title": "AI Engineer", "url": f"https://low.example/{i}", "date": "2026-11-01",
+                 **({"score": s} if s else {}), "decision": d}
+                for i, (s, d) in enumerate([(7, ""), (6, ""), (3, ""), (None, ""), (2, "是"), (9, ""), (5, "")])]
+        self.fake.call("pipeline_append", rows=rows)
+        n = len(self.fake.table("每日職缺"))
+        first = n - len(rows) + 2
+        self.assertEqual(self.fake.call("pipeline_hide_low", min=7)["hidden"], 3)
+        dump = self.fake.dump()
+        self.assertEqual([r - first for r in dump["每日職缺"]["hidden"]], [1, 2, 6])
+        self.assertIn("'每日職缺'!I2:I>=7", dump["每日職缺_依日期"]["formulas"][3][0])
+        self.assertEqual(len(self.fake.table("每日職缺")), n)
+        self.assertEqual(self.fake.call("pipeline_hide_low", min=7, since="2026-11-02")["shown"], 0)
+        self.fake.call("pipeline_hide_low", min=0)
+        self.assertEqual(self.fake.dump()["每日職缺"]["hidden"], [])
+
     def test_append_dedupes_against_every_tab(self):
         rows = [
             {"company": "New Co", "title": "AI Agent Engineer", "url": "https://jobs.example.com/new-1?utm=x",

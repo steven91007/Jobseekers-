@@ -8,6 +8,7 @@ import tempfile
 import unittest
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from fakesheet import FakeSheet, SCRIPTS
 from fake_drive import FakeDrive, serve
@@ -41,7 +42,8 @@ class Pipeline(unittest.TestCase):
         self.env = {**self.fake.env, "PIPELINE_DATA": str(self.data), "DRIVE_API_BASE": drive_url,
                     "DRIVE_ACCESS_TOKEN": "fake-token", "AI_JOB_TRACKER_CONF_DIR": str(t / "conf"), "CLAUDE_BIN": str(HERE / "fake_claude.py"),
                     "CODEX_BIN": str(HERE / "fake_codex.py"), "FAKE_CLAUDE_LOG": str(self.claude_log),
-                    "FAKE_CLAUDE_JOBS": str(self.jobs), "FAKE_CLAUDE_OUT": str(t / "out"), "CLAUDECODE": "1"}
+                    "FAKE_CLAUDE_JOBS": str(self.jobs), "FAKE_CLAUDE_OUT": str(t / "out"), "CLAUDECODE": "1",
+                    "PIPELINE_AUTO_CV_SCORE": "0", "PIPELINE_SHOW_SINCE": "0"}  # these tests are about the candidate's 決定; the rule has its own
 
     def tearDown(self):
         self.drive_srv.shutdown()
@@ -261,6 +263,20 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(st, {"FailCo": "失敗", "OkCo": "已產 CV", "LaterCo": "已產 CV"})
         self.assertEqual(len(self.fake.table("投遞表單")), 2)
 
+    def test_score_from_seven_gets_a_cv_without_a_decision(self):
+        jobs = {"jobs": [{"company": c, "title": "AI Engineer", "url": f"https://jobs.example.com/{c}", "jd": JD}
+                         for c in ("Seven", "Six", "No")]}
+        self.jobs.write_text(json.dumps(jobs))
+        self.run_("--only", "search")
+        self.fake.call("pipeline_update", rows=[{"url": "https://jobs.example.com/Seven", "score": 7},
+                                                {"url": "https://jobs.example.com/Six", "score": 6},
+                                                {"url": "https://jobs.example.com/No", "score": 9, "decision": "否"}])
+        p = self.run_("--only", "cv", "--only", "summary", env={"PIPELINE_AUTO_CV_SCORE": "7"})
+        st = {r["公司"]: (r["決定"], r["處理狀態"]) for r in self.fake.table("每日職缺")}
+        self.assertEqual(st, {"Seven": ("未確認", "已產 CV"), "Six": ("未確認", "待決定"), "No": ("否", "待決定")})
+        self.assertEqual([r["公司"] for r in self.fake.table("投遞表單")], ["Seven"])
+        self.assertIn("評分 7,自動產生", p.stdout)
+
     def test_unusable_sheet_stops_and_reports_in_summary(self):
         cfg = Path(self.tmp.name) / "broken.json"
         cfg.write_text(json.dumps({"api_base": "http://127.0.0.1:9", "access_token": "x"}))
@@ -273,6 +289,29 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(len(calls), 1)  # only the Notion summary page
         self.assertTrue(calls[0]["prompt"].startswith("Create ONE Notion page titled"))
 
+class AutoCv(unittest.TestCase):
+    def queue(self, undecided, chosen=(), env=None):
+        sys.path.insert(0, str(SCRIPTS))
+        import daily_pipeline as dp
+        lists = {"interest_list": {"pending_cv": []}, "pipeline_list": {"queue": list(chosen), "undecided": undecided}}
+        ctx = type("C", (), {})()
+        ctx.day = "2026-12-29"
+        ctx.sheet = type("S", (), {"read": lambda self, action, **kw: lists[action]})()
+        with mock.patch.dict(os.environ, env or {}):
+            return [r["url"].rsplit("/", 1)[1] for r in dp.build_queue(ctx)]
+
+    @staticmethod
+    def row(name, score, date="2026-12-28", state="待決定"):
+        return {"url": f"https://x.example/{name}", "score": score, "date": date, "state": state}
+
+    def test_only_recent_open_rows_from_seven_after_the_chosen_ones(self):
+        r = self.row
+        rows = [r("eight", 8), r("nine", 9), r("seven", 7), r("six", 6), r("none", ""), r("skipped", 9, state="略過"),
+                r("done", 9, state="已產 CV"), r("old", 9, "2026-12-21"), r("edge", 8, "2026-12-22")]
+        self.assertEqual(self.queue(rows, [r("chosen", 4)]), ["chosen", "nine", "eight", "edge", "seven"])
+        self.assertEqual(self.queue(rows, env={"PIPELINE_AUTO_CV_SCORE": "0", "PIPELINE_SHOW_SINCE": "0"}), [])
+
+
 class Summary(unittest.TestCase):
     def test_low_score_interest_warning(self):
         sys.path.insert(0, str(SCRIPTS))
@@ -281,7 +320,7 @@ class Summary(unittest.TestCase):
         class S:
             write = True
             def read(self, action, **kw):
-                return {"undecided": [1, 2]}
+                return {"undecided": [{"score": 8}, {"score": ""}, {"score": 4}]}  # 4 is hidden
         ctx = type("C", (), {})()
         ctx.day, ctx.cost, ctx.failures, ctx.sheet = "2026-11-01", 1.5, [], S()
         ctx.ledger = type("L", (), {"d": {"steps": {"interest": {"scored": [

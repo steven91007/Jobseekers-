@@ -48,10 +48,16 @@ const DAILY = [
   { company: "Older Co", title: "ML Engineer", url: "https://jobs.example.com/old-1", type: "ML learning", city: "Amsterdam",
     country: "荷蘭", mode: "remote", score: 9, reasons: ["舊的"], date: "2026-10-30" },
   { company: "Agent Co", title: "AI Agent Engineer", url: "https://jobs.example.com/agent-1", type: "AI agent", city: "Munich",
-    country: "德國", mode: "hybrid", score: 6, reasons: ["LangGraph agent 經驗", "Python 後端"], date: "2026-11-01" },
+    country: "德國", mode: "hybrid", score: 7, reasons: ["LangGraph agent 經驗", "Python 後端"], date: "2026-11-01" },
   { company: "Top Co", title: "AI Engineer", url: "https://jobs.example.com/top-1", type: "automation", city: "Berlin",
     country: "德國", mode: "on-site", score: 8, reasons: ["RAG"], date: "2026-11-01" },
+  { company: "Low Co", title: "AI Engineer", url: "https://jobs.example.com/low-1", type: "automation", city: "Berlin",
+    country: "德國", mode: "on-site", score: 6, reasons: ["hidden: under 7"], date: "2026-11-01" },
+  { company: "Early Co", title: "AI Engineer", url: "https://jobs.example.com/early-1", type: "automation", city: "Berlin",
+    country: "德國", mode: "on-site", score: 9, reasons: ["hidden: before SHOW_SINCE"], date: "2026-09-30" },
 ];
+
+process.env.PIPELINE_SHOW_SINCE = "2026-10-01"; // the sample rows are from 2026-10/11
 
 beforeAll(async () => {
   fakeProc = spawn("python3", [FAKE_SERVER, "--port", "0"], { stdio: ["ignore", "pipe", "inherit"] });
@@ -91,7 +97,7 @@ describe("Pipeline API", { timeout: SLOW }, () => {
     expect(d.sheetUrl).toBe(SHEET_URL);
     expect(d.rows.map((r: any) => r.company).sort()).toEqual(["Agent Co", "Older Co", "Top Co"]);
     const agent = d.rows.find((r: any) => r.company === "Agent Co");
-    expect(agent).toMatchObject({ date: "2026-11-01", type: "AI agent", mode: "Hybrid", score: 6, decision: "未確認", state: "待決定" });
+    expect(agent).toMatchObject({ date: "2026-11-01", type: "AI agent", mode: "Hybrid", score: 7, decision: "未確認", state: "待決定" });
     expect(agent.reasons).toBe("• LangGraph agent 經驗\n• Python 後端");
     expect(typeof agent.row).toBe("number");
   });

@@ -23,7 +23,7 @@ regex fallback, company sure, mail not older than the application) are written t
 removed from the inbox, nothing is sent. It needs the gmail.modify scope and is skipped with a digest note without it.
 The one other write: google_auth.py refreshes ~/.config/ai-job-tracker/google_token.json when the access token expired.
 `--pipeline` (opt-in) first runs `daily_pipeline.py --live --only search`, which appends new jobs to the Sheet tab
-每日職缺 (that pipeline's normal, append-only write); without it the run reads what the 04:00 task already found.
+每日職缺 (that pipeline's normal, append-only write); without it the run reads what the scheduled run already found.
 --pipeline is refused when CLAUDE_SCHEDULED=1 or stdin is not a TTY, unless --yes (explicit user request only).
 
 mails.json  = [{"id", "from", "subject", "date" (ISO), "snippet" | "body", "auto_submitted"?}]   (Gmail connector, via stdin)
@@ -1454,7 +1454,8 @@ def pipeline_status_line(today: dt.date) -> str:
 def digest(today: dt.date, jobs: dict, fu: dict | None, mails: list[dict] | None, cal: dict | None,
            notes: list[str], top: int, older: list[dict] | None = None) -> str:
     L_ = [f"# Morning run {today.isoformat()}", ""]
-    ranked = jobs.get("ranked", [])[:top]
+    least = int(os.environ.get("PIPELINE_SHOW_SCORE") or 7)  # same rule as the daily pipeline: lower scores are not shown
+    ranked = [r for r in jobs.get("ranked", []) if not isinstance(r.get("score"), (int, float)) or r["score"] >= least][:top]
     L_.append(f"## New postings ({len(jobs.get('rows', []))} new{', ' + jobs['note'] if jobs.get('note') else ''}) — top {len(ranked)} by library fit")
     if ranked:
         L_ += ["| Fit | Score | Company | Role | Where | Top missing |", "|---|---|---|---|---|---|"]
@@ -2014,7 +2015,7 @@ def main(argv=None) -> int:
     jobs = new_jobs(today.isoformat())
     jobs["ranked"] = rank_jobs(jobs["rows"], con)
     if not jobs["day"]:
-        notes.append("The 04:00 daily pipeline has no search for today: check Task Scheduler, or rerun with --pipeline.")
+        notes.append("The daily pipeline has no search for today: check the schedule, or rerun with --pipeline.")
     rows, fu = [], None
     if not a.no_sheet:
         try:
