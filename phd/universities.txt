@@ -36,7 +36,7 @@ tubs | DE | TU Braunschweig | html | https://www.tu-braunschweig.de/stellenangeb
 tuc | DE | TU Chemnitz | html | https://www.tu-chemnitz.de/tu/stellen.html
 tuil | DE | TU Ilmenau | html | https://www.tu-ilmenau.de/universitaet/karriere/stellenangebote
 tuhh | DE | TU Hamburg | html | https://www.tuhh.de/tuhh/tu-hamburg/arbeiten-an-der-tu-hamburg/stellenausschreibungen/wissenschaftliche-mitarbeit
-tudo | DE | TU Dortmund | html | https://karriere.tu-dortmund.de/stellenangebote/
+tudo | DE | TU Dortmund | html | https://service.tu-dortmund.de/wissenschaftlich-beschaftigte
 tucl | DE | TU Clausthal | html | https://www.tu-clausthal.de/universitaet/karriere-ausbildung/stellenangebote
 freiberg | DE | TU Bergakademie Freiberg | html | https://tu-freiberg.de/Stellenangebote/wissenschaftliche-mitarbeiter
 btu | DE | BTU Cottbus-Senftenberg | html | https://www.b-tu.de/universitaet/karriere-engagement/karriere/stellenausschreibungen
@@ -52,7 +52,7 @@ biel | DE | Universität Bielefeld | sitemap | https://jobs.uni-bielefeld.de/sit
 siegen | DE | Universität Siegen | html | https://jobs.uni-siegen.de/search/?q=&sortColumn=referencedate&sortDirection=desc
 wupp | DE | Universität Wuppertal | html | https://stellenausschreibungen.uni-wuppertal.de/qisserver/rds?state=change&type=3&nextdir=sva/bwmsas&subdir=sva/bwm&moduleParameter=bwmSearchResult&next=TableSelect.vm&P_start=0&P_anzahl=100
 hagen | DE | FernUniversität Hagen | sitemap | https://jobs.fernuni-hagen.de/sitemap.xml
-hh | DE | Universität Hamburg | script | https://www.uni-hamburg.de/stellenangebote.html
+hh | DE | Universität Hamburg | hamburg | https://www.uni-hamburg.de/stellenangebote.html https://www.karriere.uni-hamburg.de/index.js
 bremen | DE | Universität Bremen | html | https://www.uni-bremen.de/en/university/the-university-as-an-employer/job-vacancies-1 https://www.uni-bremen.de/universitaet/die-uni-als-arbeitgeber/offene-stellen
 olden | DE | Universität Oldenburg | html | https://uol.de/jobs https://uol.de/en/jobs
 han | DE | Leibniz Universität Hannover | html | https://www.uni-hannover.de/en/universitaet/stellenangebote-arbeit-an-der-uni/jobboerse
@@ -94,3 +94,6 @@ eich | DE | KU Eichstätt-Ingolstadt | html | https://www.ku.de/die-ku/stellenan
 hsu | DE | HSU Hamburg (Bundeswehr) | pdf | https://www.hsu-hh.de/karriere/wissenschaftliches-personal
 unibw | DE | UniBw München | html | https://www.unibw.de/stellenausschreibungen/wissenschaftliche-mitarbeitende
 cons | DE | Constructor University | script | https://constructoruniversity.wd103.myworkdayjobs.com/en-US/Careers
+utn | DE | UTN Nürnberg | html | https://www.utn.de/karriere/stellenangebote-forschung-und-lehre/ https://www.utn.de/karriere/angebote-fuer-promovierende/
+mhh | DE | Medizinische Hochschule Hannover | sitemap | https://karriere.mhh.de/sitemap.xml
+charite | DE | Charité Berlin | html | https://karriere.charite.de/en/job-vacancies https://karriere.charite.de/stellenangebote

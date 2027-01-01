@@ -26,7 +26,8 @@ def test_title(title, kind):
 @pytest.mark.parametrize("text,ok", [
     ("Die Möglichkeit zur Promotion ist gegeben.", True), ("zur wissenschaftlichen Weiterqualifikation (z. B. Promotion oder Habilitation)", True),
     ("Eine Promotionsmöglichkeit ist gegeben.", True), ("The possibility of a doctorate is given.", True),
-    ("erfolgreich abgeschlossene, einschlägige Promotion", False), ("Promotion erwünscht", False), ("health promotion offers", False), ("nichts", False)])
+    ("erfolgreich abgeschlossene, einschlägige Promotion", False), ("Promotion erwünscht", False), ("A university degree in a relevant field, plus doctorate.", False), ("A doctoral degree is desirable, but not required.", False),
+    ("You have either obtained your doctorate or submitted your PhD thesis by then.", False), ("They may also pursue doctoral studies outside of working duties.", True), ("health promotion offers", False), ("nichts", False)])
 def test_leads_to_phd(text, ok):
     assert rules.leads_to_phd(text) is ok
 
@@ -153,3 +154,16 @@ def test_open_until_filled_is_not_a_deadline():
     x = search.row("PhD position in neutron research", "https://uni.example/1", posted="2026-05-19", deadline="2050-01-01")
     assert search.judge(x, TODAY)["deadline"] is None
     assert search.judge({**x, "deadline": None}, TODAY) == "刊登超過半年且無截止日"
+
+
+def test_hamburg_reads_the_lists_in_the_script():
+    job = lambda n, unit, **c: {"title": "Wissenschaftliche:r Mitarbeiter:in § 28 Abs. 3 HmbHG", "url": f"https://hh.example/{n}", "custom": {"unterbereich": unit, **c}}
+    lists = {"DE": [job(1, "Angewandte Mathematik"), job(2, "Reine Mathematik"), job(3, "Intern", intern="ja")], "EN": [job(4, None)]}
+    js = "".join(f"var JOBS_{k} = {json.dumps({'jobPostings': v})};console.log(1);\n" for k, v in lists.items()) + 'var JOBS_DE1 = {"fields":{}};'
+    web = type("W", (), {"get": lambda self, url: type("R", (), {"text": js})()})()
+    rows = search.from_hamburg(web, {"urls": ["page", "script"]})
+    assert [r["url"][-1] for r in rows] == ["1", "2", "4"]
+    assert rows[0]["title"] != rows[1]["title"] and rows[2]["title"].endswith("HmbHG")
+    web = type("W", (), {"get": lambda self, url: type("R", (), {"text": "changed"})()})()
+    with pytest.raises(ValueError):  # a changed script is reported, not read as "no jobs"
+        search.from_hamburg(web, {"urls": ["page", "script"]})

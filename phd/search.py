@@ -321,6 +321,19 @@ def from_fzj(web, u):
     return list(out.values())
 
 
+def from_hamburg(web, u):
+    """The script behind the page carries the German and the English list as JSON. Many titles only name the paragraph of the law, so the unit is added."""
+    js, out = web.get(u["urls"][1]).text, []
+    for m in re.finditer(r"\bvar JOBS_(?:DE|EN)\s*=\s*(?=\{)", js):
+        for j in json.JSONDecoder().raw_decode(js, m.end())[0].get("jobPostings") or []:
+            unit = clean(j["custom"].get("unterbereich"))
+            if not j["custom"].get("intern"):  # internal posts are for staff only
+                out.append(row(j["title"] + (f" – {unit}" if unit and unit not in j["title"] else ""), j["url"]))
+    if not out:
+        raise ValueError("no job list in the script")
+    return out
+
+
 def from_board(web, u):
     """Boards of a research community cover the world: keep what is in Germany or the Netherlands."""
     out = []
@@ -350,7 +363,7 @@ def from_pdf(web, u):
     return rows
 
 
-READERS = {"html": from_html, "bite": from_bite, "hp": from_hp, "goe": from_goe, "sitemap": from_sitemap, "rss": from_rss, "kit": from_kit, "wur": from_wur, "pdf": from_pdf, "mpg": from_mpg, "dfki": from_dfki, "fzj": from_fzj, "board": from_board}
+READERS = {"html": from_html, "bite": from_bite, "hp": from_hp, "goe": from_goe, "sitemap": from_sitemap, "rss": from_rss, "kit": from_kit, "wur": from_wur, "pdf": from_pdf, "mpg": from_mpg, "dfki": from_dfki, "fzj": from_fzj, "hamburg": from_hamburg, "board": from_board}
 
 
 def page_text(r):

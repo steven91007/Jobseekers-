@@ -20,13 +20,16 @@ NOT_STAFF = re.compile(r"wissenschaftsunterst|student(?:ische|ische\w*|\s+assist
 DOCTORATE = re.compile(r"\bPromotions?(?:vorhaben|projekt|verfahren|möglichkeit\w*|studi\w+|abschluss|phase)?\b|[Pp]romovier\w*|Doktorarbeit|Dissertation|dissertation|"
                        r"\b[Pp][Hh]\.?\s?[Dd]\b|(?<![Pp]ost)(?<![Pp]ost-)[Dd]octora(?:l|te)\b")
 HAS_ONE = re.compile(r"abgeschlossen|erfolgreich|cum laude|überdurchschn|sehr gut|vorliegen|qualifizierte promotion|completed|successful|excellent|"
-                     r"hold(?:s|ing)? an? |possess|fortgeschritten|gender|health|equal|nach der|after|post", re.I)
-WANTS_ONE = re.compile(r"^\W*(?:in \w+ )?(?:ist |wird )?(?:erwünscht|erforderlich|voraus|von vorteil|mit (?:summa|magna)|required|is required|or equivalent)", re.I)
+                     r"hold(?:s|ing)? an? |possess|fortgeschritten|gender|health|equal|nach der|after|post|from your $|"
+                     r"(?:equivalent|comparable) (?:to|with) an? $|\bob-?tained (?:your|a) |submitted (?:your|a) |bescheinigung[^.]{0,40}wann die ", re.I)
+WANTS_ONE = re.compile(r"^\W*(?:in \w+ )?(?:ist |wird )?(?:erwünscht|erforderlich|voraus|von vorteil|mit (?:summa|magna)|required|is required|(?:degree )?is desirable|or equivalent|abgegeben wurde)", re.I)
 QUALIFY = re.compile(r"(?:eigene\w*|wissenschaftliche\w*|weitere\w*) (?:wissenschaftliche\w* )?(?:weiter)?qualifi\w+|qualifi(?:zierungs|kations)stelle", re.I)
 
 
 def leads_to_phd(text):
     """A research-staff ad that offers a doctorate, as opposed to one that asks for a finished one."""
+    if re.search(r"\bplus (?:a )?doctorate", text):  # Hamburg's fixed words for a post that needs one
+        return False
     asks = False
     for m in DOCTORATE.finditer(text):
         if HAS_ONE.search(text[max(0, m.start() - 60):m.start()]) or WANTS_ONE.search(text[m.end():m.end() + 45]):
