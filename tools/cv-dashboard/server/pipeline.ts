@@ -183,6 +183,7 @@ export type ListName = keyof typeof LISTS;
 type AnyList = PipelineList<unknown> & { stale?: boolean };
 const last = new Map<ListName, AnyList>();
 const loading = new Map<ListName, Promise<AnyList>>();
+const readAt = new Map<ListName, number>();
 let edits = 0;
 
 /** A write through this server: the kept lists are old. The live server reads them again in the background. */
@@ -195,16 +196,20 @@ function edited(): void {
   if (live()) for (const n of had) void list(n).catch(() => undefined);
 }
 
-/** cached: the last list at once, marked stale (the page then asks again without it); else a fresh read. */
-export function list(name: ListName, cached = false): Promise<AnyList> {
-  const kept = last.get(name);
+/** cached: the last list at once, marked stale (the page then asks again without it); else a fresh read.
+ *  since: a list read before this moment does not count (something outside this server wrote to the Sheet). */
+export function list(name: ListName, cached = false, since = 0): Promise<AnyList> {
+  const kept = (readAt.get(name) ?? 0) >= since ? last.get(name) : undefined;
   if (cached && kept) return Promise.resolve({ ...kept, stale: true });
   const running = loading.get(name);
   if (running) return running;
-  const at = edits;
+  const at = edits, began = Date.now();
   const p: Promise<AnyList> = (LISTS[name]() as Promise<AnyList>)
     .then((r) => {
-      if (at === edits) last.set(name, r);
+      if (at === edits) {
+        last.set(name, r);
+        readAt.set(name, began);
+      }
       return r;
     })
     .finally(() => {

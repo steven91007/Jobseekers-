@@ -79,10 +79,10 @@ export function TodoBell() {
   const done = async (t: Todo) => {
     if (await act(t.key, () => api.formMailDone(t.id!))) setUndo(t);
   };
-  const sent = (t: Todo) =>
+  const setStatus = (t: Todo) =>
     act(
       t.key,
-      () => api.pipelineStatus({ url: t.sub!.url, row: t.sub!.row, company: t.company, title: t.title, city: "", country: "", type: "", status: "履歷送出", from: t.sub!.status }),
+      () => api.pipelineStatus({ url: t.sub!.url, row: t.sub!.row, company: t.company, title: t.title, city: "", country: "", type: "", status: t.sub!.to, from: t.sub!.status }),
       STATUS_CHANGED,
     );
   const items = list?.items ?? [];
@@ -119,8 +119,8 @@ export function TodoBell() {
                   </a>
                 )}
                 {t.sub && (
-                  <button className="btn-sm btn-primary" disabled={busy !== ""} onClick={() => void sent(t)} title="直接寫進 Google Sheet">
-                    {busy === t.key ? "儲存中…" : "改成已送出"}
+                  <button className="btn-sm btn-primary" disabled={busy !== ""} onClick={() => void setStatus(t)} title="直接寫進 Google Sheet">
+                    {busy === t.key ? "儲存中…" : t.sub.to === "被拒絕" ? "改成被拒絕" : "改成已送出"}
                   </button>
                 )}
                 {t.mail && (

@@ -153,6 +153,8 @@ export interface FormMail {
   /** form: asks for another form · mail: needs a look (see what) · ack: the company has the application · interview. */
   kind?: "form" | "mail" | "ack" | "interview";
   what?: string;
+  /** The judge is at least 95 % sure of `what`. */
+  sure?: boolean;
   /** The posting, to find its 投遞表單 row. */
   url?: string;
   /** "2027-01-01T13:40" */

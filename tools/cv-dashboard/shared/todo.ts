@@ -18,8 +18,8 @@ export interface Todo {
   link: string;
   mail: string | null;
   jd: string | null;
-  /** The 投遞表單 row whose status is to be changed. */
-  sub: { row: number; url: string; status: string } | null;
+  /** The 投遞表單 row whose status is to be changed, and the status it gets. */
+  sub: { row: number; url: string; status: string; to: "履歷送出" | "被拒絕" } | null;
 }
 
 export interface TodoList {
@@ -38,6 +38,7 @@ const TEXT: Record<TodoType, string> = {
   rejection: "可能是拒絕信,看信後更新狀態",
   status: "公司已經收到你的申請,把狀態改成「已送出」",
 };
+const SURE_REJECTION = "公司拒絕了,把狀態改成「被拒絕」";
 const ORDER = Object.keys(TEXT) as TodoType[];
 const MAIL: Record<string, TodoType> = { offer: "offer", interview: "invite", request: "request", rejection: "rejection" };
 
@@ -59,11 +60,12 @@ export function todos(list: FormMailList, subs: SubmissionRow[], now: string): T
     if (m.kind === "mail") mailed.add(same);
     if (m.kind !== "ack" && !m.done && !older && !(m.kind === "interview" && m.date.slice(0, 10) < now.slice(0, 10))) {
       const type = typeOf(m);
-      items.push({ ...base, key: m.id, type, id: m.id, text: TEXT[type], link: m.link, mail, sub: null });
+      items.push({ ...base, key: m.id, type, id: m.id, text: type === "rejection" && m.sure ? SURE_REJECTION : TEXT[type], link: m.link, mail,
+        sub: type === "rejection" && sub ? { row: Number(sub.row), url: sub.url, status: sub.status, to: "被拒絕" } : null });
     }
     if ((m.kind === "ack" || m.kind === "form" || !m.kind) && sub && stageOf(sub.status) === "prep" && !prep.has(same)) {
       prep.add(same);
-      items.push({ ...base, key: `status-${sub.row}`, type: "status", id: null, text: TEXT.status, link: "", mail, sub: { row: Number(sub.row), url: sub.url, status: sub.status } });
+      items.push({ ...base, key: `status-${sub.row}`, type: "status", id: null, text: TEXT.status, link: "", mail, sub: { row: Number(sub.row), url: sub.url, status: sub.status, to: "履歷送出" } });
     }
   }
   const soonest = (a: Todo, b: Todo) => (a.type === "interview" ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date));

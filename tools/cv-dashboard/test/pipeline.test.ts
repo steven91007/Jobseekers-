@@ -265,6 +265,9 @@ describe("Pipeline API", { timeout: SLOW }, () => {
     expect(old).toEqual({ ...fresh, stale: true });
     const note = (l: any) => l.rows.find((r: any) => r.url === url).note;
     expect(note(await get())).toBe("changed in the Sheet");
+    const { list } = await import("../server/pipeline.js");
+    expect((await list("daily", true, Date.now() - 60_000)).stale).toBe(true);
+    expect((await list("daily", true, Date.now() + 60_000)).stale).toBeUndefined(); // written elsewhere since: read again
     // a read that starts while an edit is being written waits for it
     const edit = post("/api/pipeline/daily/note", { url, note: "changed here" });
     await new Promise((r) => setTimeout(r, 100));

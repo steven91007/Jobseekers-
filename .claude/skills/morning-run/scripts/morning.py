@@ -491,6 +491,8 @@ INVITE_RE = (r"invit\w* you|like to invite|schedule (a|an|your|the) (call|chat|i
 REJECT_RE = (r"unfortunately[^.]{0,160}?\b(not|decided|unable to offer|other candidates whose|will not|won't|cannot)\b|"
              r"regret to inform|decided not to (proceed|move)|(are|is) not able to (move|proceed)|unable to (move|proceed)|"
              r"not (be )?able to (offer|consider)|(will|are) not (be )?(mov|progress|proceed)\w*|"
+             r"(could not|couldn['’]t|cannot|can['’]t|unable to|not) shortlist|"
+             r"(很可惜|遺憾)[^。]{0,40}(未能|無法|沒有)[^。]{0,20}(邀請|錄取|進入|合作)|未獲錄取|"
              r"not been successful|no longer (under consideration|considered)|"
              r"leider[^.]{0,160}?(absage|nicht berücksichtigen|nicht weiter|anderen kandidat\w*|nicht in die engere|"
              r"für (einen|eine) andere\w* (kandidat|bewerber)\w*)|absage")
@@ -546,7 +548,8 @@ def next_stage(status: str) -> str:
 
 
 def propose(kind: str, status: str) -> tuple[str | None, str]:
-    """(proposed 狀態 or None, note). 狀態 = furthest stage reached: never downgraded; 被拒絕 / 收到Offer rows get no
+    """(proposed 狀態 or None, note). 狀態 = furthest stage reached, and 被拒絕 once the company says no (also after an
+    interview: candidate, 2027-01-01; 求職過程 and the history database keep the rounds). 被拒絕 / 收到Offer rows get no
     proposal. Table: references/inbox_rules.md."""
     in_interview = bool(STAGE_RE.search(status or ""))
     if status == "被拒絕":
@@ -556,8 +559,7 @@ def propose(kind: str, status: str) -> tuple[str | None, str]:
     if status == "收到Offer":
         return None, ""
     if kind == "rejection":
-        return (None, "rejected after interview: keep the furthest stage, fill 結束追蹤日期") if in_interview \
-            else ("被拒絕", "fill 結束追蹤日期")
+        return "被拒絕", "rejected after interview, fill 結束追蹤日期" if in_interview else "fill 結束追蹤日期"
     if kind == "interview":
         return (None, f"scheduling mail on {status}: new round? then {next_stage(status)}") if in_interview \
             else ("第一關面試", "confirm a slot yourself; run /interview-prep")
@@ -770,6 +772,19 @@ def refine_row(hit: dict | None, text: str, subject: str, rows: list[dict]) -> t
     return hit, ""
 
 
+def unsure_row(hit: dict | None, text: str, rows: list[dict]) -> bool:
+    """The mail names no role and the company has another application that is still open: which one is meant?"""
+    if not hit or (hit.get("title") and clean_title(hit["title"]) in clean_title(text)):
+        return False
+    return any(r is not hit and norm_co(r["company"]) == norm_co(hit["company"])
+               and (STAGE_RE.search(r.get("status") or "") or r.get("status") == SENT_STATUS) for r in rows)
+
+
+def auto_line(date: str, status: str) -> str:
+    """How every 求職過程 line of the auto-apply starts."""
+    return f"{date[5:7]}/{date[8:10]} {status} (信件自動判讀 "
+
+
 def shortlist(m: dict, mp: dict, ctx: MailCtx, regex_hit: dict | None, cap: int = 8) -> list[dict]:
     """Candidate companies for the Jev Choice: the regex match, a domain / ATS-subdomain label, or a distinctive
     word (>= 4 chars) of the name in sender, subject or text. Never the whole tracker."""
@@ -949,7 +964,9 @@ def inbox(mails: list[dict], rows: list[dict], con: sqlite3.Connection, classifi
                     "notion": hit.get("notion", "") if hit else "",
                     "classifier": "regex↩" if r.get("fallback") else "linkedin" if r["phrase"].startswith("linkedin") else
                     ("jev" if ctx.classifier == "jev" and r["phrase"].startswith("jev") else "regex"),
-                    "company_unsure": cj.get("name") if cj.get("band") == "review" else None})
+                    "company_unsure": cj.get("name") if cj.get("band") == "review" else None,
+                    "row_unsure": kind == "rejection" and unsure_row(hit, mp["text"], rows),
+                    "written": bool(new) and auto_line(str(m.get("date") or "")[:10], new) in hit.get("process", "")})
     if ctx.classifier == "jev":
         if ctx.cache:
             save_jev_cache(ctx.cache_path, ctx.cache)
@@ -989,14 +1006,14 @@ CODEX_BANDS = ((8, "Codex 8–10"), (5, "Codex 5–7"), (1, "Codex 1–4"))
 APPS_DIR = REPO / "cv" / "applications"
 
 
-def outcome_of(status: str) -> str | None:
-    """interview (a 第N關面試 or an offer: the furthest stage stays after a rejection), rejected, waiting (sent, no
+def outcome_of(status: str, process: str = "") -> str | None:
+    """interview (a 第N關面試 or an offer, also when 求職過程 has one before the rejection), rejected, waiting (sent, no
     answer), or None (not sent: 準備中, empty, 不考慮)."""
     s = (status or "").strip()
     if STAGE_RE.search(s) or "offer" in s.casefold():
         return "interview"
     if s == "被拒絕":
-        return "rejected"
+        return "interview" if STAGE_RE.search(process or "") else "rejected"
     if s == SENT_STATUS:
         return "waiting"
     return None
@@ -1040,7 +1057,7 @@ def calibrate(rows: list[dict], con: sqlite3.Connection, today: dt.date, scores:
     import score_jobs
     out_rows, skipped_recent, not_sent = [], 0, 0
     for r in rows:
-        oc = outcome_of(r.get("status"))
+        oc = outcome_of(r.get("status"), r.get("process") or "")
         if oc is None:
             not_sent += 1
             continue
@@ -1115,6 +1132,10 @@ def auto_reason(m: dict, min_prob: float = AUTO_MIN_PROB) -> str | None:
         return f"Jev {m['prob']:.2f} < {min_prob:.2f}"
     if m.get("company_unsure"):
         return "company unsure"
+    if m.get("row_unsure"):
+        return "several open applications at this company and the mail names no role"
+    if m.get("written"):
+        return "written before and changed back by hand"
     if not m.get("sent"):
         return "no sent date on the row"
     if m["date"] < m["sent"]:
@@ -1130,12 +1151,17 @@ def plan_rank(status: str) -> tuple:
 
 
 def auto_plan(mails: list[dict], min_prob: float = AUTO_MIN_PROB) -> tuple[list[dict], list[dict]]:
-    """(rows to write — one per tracker row, held back with m['auto_skip'] set). Per row: mails that disagree
+    """A rejection followed by a newer invitation or offer for the same row is held too, also when that mail proposes nothing.
+    (rows to write — one per tracker row, held back with m['auto_skip'] set). Per row: mails that disagree
     (a rejection and an interview or offer) are all held for the candidate; otherwise the rejection or the furthest
     stage is written (newest mail on a tie) and the other mails show which status covered them."""
     groups, held = {}, []
     for m in sorted((m for m in mails if m.get("proposed_status")), key=lambda m: m["date"], reverse=True):
         why = auto_reason(m, min_prob)
+        if not why and m.get("kind") == "rejection" and any(
+                x.get("kind") in ("interview", "offer") and (x.get("tab"), x.get("row")) == (m.get("tab"), m.get("row"))
+                and x["date"] >= m["date"] and not x.get("proposed_status") for x in mails):
+            why = "a newer invitation or offer for this row: check by hand"
         if why:
             m["auto_skip"] = why
             held.append(m)
@@ -1169,7 +1195,7 @@ def auto_apply(mails: list[dict], min_prob: float = AUTO_MIN_PROB, backend=None,
         import sheets_api as S
         backend = S.Backend.from_config()
     body = [{"tab": m["tab"], "row": m["row"], "company": m["company"], "status": m["proposed_status"],
-             "line": f"{m['date'][5:7]}/{m['date'][8:10]} {m['proposed_status']} (信件自動判讀 "
+             "line": auto_line(m["date"], m["proposed_status"])
                      + ("LinkedIn 通知" if m["classifier"] == "linkedin" else f"Jev {m['prob']:.2f}") + f": {m['kind']})",
              "end": m["date"] if m["proposed_status"] == "被拒絕" else None} for m in todo]
     try:
@@ -1199,11 +1225,11 @@ def notion_status(pages: list[dict]) -> None:
     """最遠關卡 on the linked 投遞紀錄 pages, through headless Claude + the Notion plugin (as the daily pipeline does)."""
     sys.path.insert(0, str(TRACKER))
     import daily_pipeline as DP
-    items = [{"page_url": m["notion"], "company": m["company"], "最遠關卡": m["proposed_status"],
+    items = [{"page_url": m["notion"], "company": m["company"], "最遠關卡": None if m["proposed_status"] == "被拒絕" and STAGE_RE.search(m.get("status") or "") else m["proposed_status"],
               "note": f"{m['date']} {m['proposed_status']} (mail, Jev {m['prob']:.2f})"} for m in pages]
     prompt = f"""Update these pages of the Notion database 投遞紀錄. For each item: notion-fetch page_url, check that its 公司
 property matches "company" (if not, do not write: ok false), then notion-update-page (update_properties): set
-最遠關卡 to the given value, and append the note as a new line to the existing 備註 text (keep what is there).
+最遠關卡 to the given value (null: leave it as it is), and append the note as a new line to the existing 備註 text (keep what is there).
 Change nothing else and touch no other page.
 
 {json.dumps(items, ensure_ascii=False, indent=1)}

@@ -2,12 +2,15 @@
 """What waits for the candidate: mails that ask for another form ("we want to ask you a few more questions … complete the
 form"), other company mails that need a look, and the interviews of the next 7 days.
 
-    python3 form_mail.py scan [--days 14] [--dry]   # read Gmail + Calendar (GET only), update the list, print it as JSON
+    python3 form_mail.py scan [--days 14] [--dry] [--apply]   # read Gmail + Calendar, update the list, print it as JSON
     python3 form_mail.py done ID [--undo]           # the candidate filled it in (ID = Gmail message id, or cal… for an interview)
 
 The list is data/morning/form_requests.json (gitignored, chmod 600; env FORM_MAIL_FILE); the 職缺 page (forms) and
-the bell (everything) of the CV dashboard show it. Runs every day at 00:30 (launchd job `forms`) and from the page's 檢查信箱 button. Regex only: no mail text goes to
-another service or into the list. A form is never opened, filled or submitted, and no 狀態 changes.
+the bell (everything) of the CV dashboard show it. Runs every day at 00:30 (launchd job `forms`) and from the page's 檢查信箱 button. Forms are found by
+regex; what a company's mail says (rejection, invitation …) is judged like in the morning run: Jev, with its answers cached and
+shared, or regex without a key. No mail text goes into the list. A form is never opened, filled or submitted.
+--apply (the 00:30 run): the morning run's auto-apply, every night: a 狀態 that Jev is ≥ 95 % sure of (rejection, invitation, receipt)
+is written to the Sheet under the same checks (references/inbox_rules.md). The page's button never writes one.
 """
 from __future__ import annotations
 
@@ -156,7 +159,9 @@ def company_mails(kept: list[dict], rows: list[dict]) -> list[dict]:
             if "面試" not in status:
                 continue
             what = "reply"
-        out.append({"id": m["id"], "kind": kind, "what": what, "date": "", "subject": m["subject"] or "", "company": m["company"],
+        sure = m.get("classifier") in ("jev", "linkedin") and (m.get("prob") or 0) >= M.AUTO_MIN_PROB and not m.get("company_unsure") \
+            and not m.get("row_unsure")
+        out.append({"id": m["id"], "kind": kind, "what": what, "sure": sure, "date": "", "subject": m["subject"] or "", "company": m["company"],
                     "title": m["title"] or "", "jd": m["jd"], "status": status, "link": "", "url": url.get((m["tab"], m["row"]), "")})
     return out
 
@@ -184,7 +189,7 @@ def merge(old: dict, found: list[dict], now: dt.datetime) -> dict:
     return {"checked": now.isoformat(timespec="seconds"), "items": sorted(kept, key=lambda x: x["date"], reverse=True)}
 
 
-def scan(days: int, dry: bool) -> dict:
+def scan(days: int, dry: bool, apply: bool = False) -> dict:
     now = dt.datetime.now(M.TZ)
     con = M.ro_connect()
     rows, apps = M.tracker_rows(), M.applications(con)
@@ -192,14 +197,24 @@ def scan(days: int, dry: bool) -> dict:
     full = lambda i: http.request("GET", f"{M.GMAIL}/{i}?format=full").get("payload", {})
     mails = M.fetch_gmail(now.date() - dt.timedelta(days=days), rows)
     found = find(mails, rows, apps, M.ats_domains(), full)
-    kept, forms, when = M.inbox(mails, rows, con), {x["id"] for x in found}, {m["id"]: m["date"][:16] for m in mails}
+    client = M.jev_client_or_none()
+    kept, forms, when = M.inbox(mails, rows, con, "jev" if client else "regex", client), {x["id"] for x in found}, {m["id"]: m["date"][:16] for m in mails}
+    if client:
+        if dry:
+            print("會改的狀態:" + ("、".join(f"{m['company']} → {m['proposed_status']}" for m in M.auto_plan(kept)[0]) or "沒有"), file=sys.stderr)
+        elif apply:
+            res = M.auto_apply(kept)
+            print("已改狀態:" + ("、".join(f"{m['company']} → {m['applied']}" for m in res["applied"]) or "沒有"), file=sys.stderr)
+            for e in res["errors"]:
+                print(f"狀態沒有改成:{e}", file=sys.stderr)
     found += [{**x, "date": when[x["id"]]} for x in company_mails(kept, rows) if x["id"] not in forms]
     try:
         found += interviews(M.fetch_calendar(now.date()), now.date(), rows, con)
     except Exception as e:  # the mails still count; the interviews known so far stay
         print(f"行事曆沒有讀到:{str(e)[:200]}", file=sys.stderr)
         found += [x for x in load(store_path())["items"] if x.get("kind") == "interview"]
-    extra = {"followups": len(M.followups(now.date(), rows, con)["due"])}
+    # checked = after the writes above: the page reads the Sheet again when its copy is older
+    extra = {"followups": len(M.followups(now.date(), rows, con)["due"]), "checked": dt.datetime.now(M.TZ).isoformat(timespec="seconds")}
     if dry:
         return {**merge({}, found, now), **extra}
     with Locked() as p:
@@ -225,12 +240,13 @@ def main(argv=None) -> int:
     p = sub.add_parser("scan")
     p.add_argument("--days", type=int, default=14)
     p.add_argument("--dry", action="store_true", help="print only, write nothing")
+    p.add_argument("--apply", action="store_true", help="also write the 狀態 changes Jev is sure of")
     p = sub.add_parser("done")
     p.add_argument("id")
     p.add_argument("--undo", action="store_true")
     a = ap.parse_args(argv)
     try:
-        data = mark(a.id, a.undo) if a.cmd == "done" else scan(a.days, a.dry)
+        data = mark(a.id, a.undo) if a.cmd == "done" else scan(a.days, a.dry, a.apply)
     except Exception as e:  # login, network, damaged file: one line, no traceback
         print(f"信箱檢查失敗:{type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
         return 2

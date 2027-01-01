@@ -32,6 +32,15 @@ it("one entry per company thread, the newest; done stays done", () => {
   expect(types([old, { ...newer, done: "x" }])).toEqual([]);
 });
 
+it("a rejection offers the status change and goes once it is made", () => {
+  const no = item({ what: "rejection", sure: true });
+  const t = todos({ checked: null, items: [no] }, [sub("第一關面試")], NOW).items[0];
+  expect([t.sub?.to, t.sub?.row, t.text]).toEqual(["被拒絕", 7, "公司拒絕了,把狀態改成「被拒絕」"]);
+  expect(todos({ checked: null, items: [{ ...no, sure: false }] }, [sub("第一關面試")], NOW).items[0].text).toContain("可能是");
+  expect(todos({ checked: null, items: [no] }, [], NOW).items[0].sub).toBeNull();
+  expect(types([no], [sub("被拒絕")])).toEqual([]);
+});
+
 it("interviews first, soonest first, past days gone", () => {
   const iv = (id: string, date: string) => item({ id, kind: "interview", date, status: "" });
   const l = todos({ checked: null, items: [item({ id: "r", what: "rejection" }), iv("late", "2027-01-05T10:00"), iv("today", "2027-01-02T08:00"), iv("gone", "2027-01-01T10:00")] }, [], NOW);

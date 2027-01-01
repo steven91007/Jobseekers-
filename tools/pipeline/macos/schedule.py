@@ -35,7 +35,7 @@ def at(hour, minute, days=(None,)):
 
 JOBS = {
     "daily": (["/bin/bash", "tools/pipeline/run_daily.sh"], at(0, 0)),
-    "forms": (["python3", ".claude/skills/morning-run/scripts/form_mail.py", "scan"], at(0, 30)),
+    "forms": (["python3", ".claude/skills/morning-run/scripts/form_mail.py", "scan", "--apply"], at(0, 30)),
     "morning": (["/bin/bash", "tools/pipeline/run_morning.sh"], at(7, 30, range(1, 6))),
     "watchdog": (["python3", "tools/pipeline/watchdog.py"], at(6, 30) + at(9, 0) + at(13, 30) + at(18, 30)),
     "dashboard": (["npm", "--prefix", "tools/cv-dashboard", "run", "start:live"], None),  # None: always on

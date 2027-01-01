@@ -23,8 +23,9 @@ export function formMail(): FormMailList {
 
 /** The bell. Without the Sheet the kept statuses are used: a mail is still shown. */
 export async function todoList(): Promise<TodoList> {
-  const subs = await list("submissions", true).then((l) => l.rows as SubmissionRow[], () => []);
-  return todos(formMail(), subs, new Date().toLocaleString("sv-SE").replace(" ", "T").slice(0, 16));
+  const mails = formMail(); // its 00:30 run also writes statuses, which the kept list does not know
+  const subs = await list("submissions", true, Date.parse(mails.checked ?? "") || 0).then((l) => l.rows as SubmissionRow[], () => []);
+  return todos(mails, subs, new Date().toLocaleString("sv-SE").replace(" ", "T").slice(0, 16));
 }
 
 function run(args: string[]): Promise<FormMailList> {
