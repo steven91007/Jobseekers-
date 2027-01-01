@@ -15,3 +15,6 @@ pydantic>=2
 rapidfuzz>=3
 # Langfuse 追蹤（沒填金鑰就不會送出）。MCP server 的依賴在 jobseekers-mcp/pyproject.toml
 langfuse>=4.15,<5
+# --- phd (大學博士職缺) ---
+pypdf>=5
+lxml>=5

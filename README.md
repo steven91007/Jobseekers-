@@ -144,6 +144,23 @@ Requires Python 3.10+. `build --dry-run` writes placeholder notes first (with th
 
 Claude Code can also do this through the MCP server, without the pending.json / summaries.json scratch files: pick the `gitkb_update` prompt of the `jobseekers` server, or just ask it to "update the knowledge base with gitkb_pending and gitkb_import_summaries".
 
+## PhD positions from university websites
+
+`python -m phd` reads the vacancy pages of 94 universities, 9 AI centres and 11 research institutes in Germany and the Netherlands, the ELLIS and MICCAI job pages, and public posts on Bluesky and Mastodon (no commercial job board, no LLM, no login) and writes `reports/phd_YYYY-MM-DD.xlsx` and `.md`: posts of the last 7 days, AI/CS-related posts, everything still open, leads from social posts, ready-made searches to open by hand, and the status of each source.
+
+```bash
+python -m phd                       # all universities, about 1-3 minutes
+python -m phd --days 14             # a longer "recent" window
+python -m phd --only tum,delft,tue  # some universities only
+```
+
+- The lists are `phd/universities.txt` and `phd/sources.txt`, one line per source; add or fix a page there. `--no-social` skips the posts.
+- LinkedIn and X show posts only after a login, so they are not read; the report links to prepared searches. Social posts are leads, not checked ads.
+- Fraunhofer renews the date of old ads, so its "last 7 days" posts can be older.
+- In Germany most PhD contracts are advertised as "Wissenschaftliche Mitarbeiter". Those ads are opened and kept only when the text offers a doctorate.
+- robots.txt is respected, requests to one site are sequential, and sites that refuse automated reads or need JavaScript are listed for a manual look.
+- Pages without a publication date: `data/phd/seen.json` remembers what was already there, so new posts show up from the second run on.
+
 ## MCP server
 
 The MCP server is maintained in its own repository, [jobseekers-mcp](https://github.com/steven91007/jobseekers-mcp), and mounted here as a git submodule at `jobseekers-mcp/`. It wraps this project's core features as [MCP](https://modelcontextprotocol.io/) tools that agents such as Claude Code can call. It copies no code: it imports `linkedin_scraper.py`, `visa.py`, `gitkb/` and `bot/db.py` from here, so the CLI, the Discord bot and the MCP server always share the same logic.
