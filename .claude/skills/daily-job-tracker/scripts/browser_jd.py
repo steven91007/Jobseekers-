@@ -4,6 +4,7 @@
 Opens the URL as a new tab in Chrome, reads that page's text through Windows UI Automation (works while the PC is
 locked, where a screenshot would only show the lock screen), then closes the tab it added. It sends no keystrokes,
 takes no screenshots and reads no other tab. One page at a time: a fallback for single postings, not a crawler.
+On macOS the same is done with a Safari window of its own (AppleScript; allow "control Safari" once).
 
 LinkedIn is refused (rule in score_jobs.fetch_jd: do not work around its block; this Chrome is logged in to the
 candidate's account). Any failure returns None, so callers fall through to their next option.
@@ -108,6 +109,51 @@ def run_powershell(url, timeout):
     return p.stdout.decode("utf-8", "replace")
 
 
+SAFARI = """
+on run argv
+  set sep to character id 31
+  tell application "Safari"
+    set d to make new document with properties {URL:(item 1 of argv)}
+    set w to id of window 1
+    set body to ""
+    set prev to -1
+    set stable to 0
+    repeat 20 times
+      delay 2
+      try
+        set body to text of document of window id w
+      end try
+      if (length of body) > 0 and (length of body) = prev then
+        set stable to stable + 1
+      else
+        set stable to 0
+      end if
+      set prev to length of body
+      if stable >= 2 then exit repeat
+    end repeat
+    try
+      set t to name of document of window id w
+      set u to URL of document of window id w
+    on error msg number n
+      close window id w
+      error msg number n
+    end try
+    close window id w
+  end tell
+  return t & sep & u & sep & body
+end run
+"""
+
+
+def run_safari(url, timeout):
+    """macOS: the same page text through AppleScript, from a Safari window this run opens and closes."""
+    p = subprocess.run(["osascript", "-e", SAFARI, url], capture_output=True, timeout=timeout)
+    if p.returncode:
+        return json.dumps({"error": "Safari: " + p.stderr.decode("utf-8", "replace").strip()[:300]})
+    title, final, text = (p.stdout.decode("utf-8", "replace").split("\x1f", 2) + ["", ""])[:3]
+    return json.dumps({"title": title, "final_url": final, "text": text, "closed": True}, ensure_ascii=False)
+
+
 def host_of(url):
     u = re.sub(r"^https?://", "", (url or "").strip().lower())
     return re.sub(r"^www\.", "", re.split(r"[/?#]", u, 1)[0])
@@ -149,11 +195,13 @@ def read(url, log=print, runner=None):
     path = cache_path(url)
     if path.exists() and time.time() - path.stat().st_mtime < CACHE_HOURS * 3600:
         return path.read_text(encoding="utf-8")
-    if runner is None and not os.path.exists(POWERSHELL):
-        log("browser_jd: Windows PowerShell not available")
-        return None
+    if runner is None:
+        runner = run_safari if sys.platform == "darwin" else run_powershell
+        if runner is run_powershell and not os.path.exists(POWERSHELL):
+            log("browser_jd: Windows PowerShell not available")
+            return None
     try:
-        out = (runner or run_powershell)(url, int(os.environ.get("BROWSER_JD_TIMEOUT") or 90))
+        out = runner(url, int(os.environ.get("BROWSER_JD_TIMEOUT") or 90))
     except (OSError, subprocess.SubprocessError) as e:
         log(f"browser_jd: failed {url}: {e}")
         return None
@@ -163,7 +211,7 @@ def read(url, log=print, runner=None):
         return None
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-    log(f"browser_jd: read {len(text)} chars from Chrome: {url}")
+    log(f"browser_jd: read {len(text)} chars from the browser: {url}")
     return text
 
 

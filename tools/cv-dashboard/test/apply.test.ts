@@ -2,13 +2,14 @@
 // exercised only against a local fixture form served by this test, in a real Chromium on a temp
 // persistent profile and its own CDP port (never the real apply browser, never a real site).
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { ApplyStatusFile, ClaudeRun } from "../shared/types";
+import { findChromium } from "./chromium";
 
 const dataDir = mkdtempSync(path.join(tmpdir(), "cvd-apply-"));
 const sheetOut = path.join(dataDir, "sheet_rows.jsonl");
@@ -32,16 +33,7 @@ writeFileSync(path.join(coverDir, "20261025_Ixopay_Sr-AI-Engineer", "review.md")
 
 const BROWSER_SH = path.resolve(__dirname, "../scripts/apply-browser.sh");
 const GUARD_JS = readFileSync(path.resolve(__dirname, "../scripts/apply-guard.js"), "utf-8");
-const chromium = (() => {
-  try {
-    const dir = path.join(homedir(), ".cache", "ms-playwright");
-    const c = readdirSync(dir).filter((d) => d.startsWith("chromium-")).sort().pop();
-    const bin = c && path.join(dir, c, "chrome-linux64", "chrome");
-    return bin && existsSync(bin) ? bin : null;
-  } catch {
-    return null;
-  }
-})();
+const chromium = findChromium();
 
 let base = "";
 let close: () => void = () => undefined;

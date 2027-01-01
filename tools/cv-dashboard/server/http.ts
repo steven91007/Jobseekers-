@@ -118,6 +118,12 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   }
 }
 
+/** Header values are ASCII: a file name with Chinese letters goes into filename* (RFC 5987). */
+export function inlineName(name: string): string {
+  const enc = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `inline; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${enc}`;
+}
+
 function requireApp(jd: string) {
   const rec = getApplicationRec(jd);
   if (!rec) throw new HttpError(404, `Unknown application: ${jd}`);
@@ -323,7 +329,7 @@ export function createApp(runner = new ClaudeRunner()) {
           res.writeHead(200, {
             "content-type": "application/pdf",
             "content-length": statSync(pdf).size,
-            "content-disposition": `inline; filename="${path.basename(pdf)}"`,
+            "content-disposition": inlineName(path.basename(pdf)),
             "cache-control": "no-store",
           });
           createReadStream(pdf).pipe(res);
@@ -343,7 +349,7 @@ export function createApp(runner = new ClaudeRunner()) {
         res.writeHead(200, {
           "content-type": "application/pdf",
           "content-length": statSync(pdf).size,
-          "content-disposition": `inline; filename="${path.basename(pdf)}"`,
+          "content-disposition": inlineName(path.basename(pdf)),
           "cache-control": "no-store",
         });
         createReadStream(pdf).pipe(res);
