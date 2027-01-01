@@ -117,3 +117,28 @@ export interface MakeJob {
   at: string;
   message: string;
 }
+
+/** One PhD post of the phd-search report. Dates are "" when the page does not give them. */
+export interface PhdRow {
+  /** How well it fits AI / computer science, by keywords: 高 | 中. */
+  fit: string;
+  country: string;
+  /** 大學 | AI 研究中心 | … */
+  group: string;
+  university: string;
+  title: string;
+  posted: string;
+  deadline: string;
+  german: string;
+  kind: string;
+  words: string;
+  url: string;
+  /** Day of the report it was last in. */
+  seen: string;
+}
+
+export interface PhdList {
+  rows: PhdRow[];
+  /** Day of the newest report; "" = no report found. */
+  date: string;
+}

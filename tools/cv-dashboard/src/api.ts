@@ -17,7 +17,7 @@ import type {
   MockStage,
 } from "../shared/types";
 import type { LiveInput, LiveTab } from "../shared/live";
-import type { DailyRow, Decision, InterestAppendResult, InterestRow, MakeJob, PipelineList, SubmissionRow } from "../shared/pipeline";
+import type { DailyRow, Decision, InterestAppendResult, InterestRow, MakeJob, PhdList, PipelineList, SubmissionRow } from "../shared/pipeline";
 import type { FormMemory, FormSuggestResult, FormView } from "../shared/form";
 
 export class ApiError extends Error {
@@ -117,6 +117,7 @@ export const api = {
   pipelineDaily: (cached = false) => request<PipelineList<DailyRow>>(`/api/pipeline/daily${cached ? "?cached=1" : ""}`),
   pipelineInterest: (cached = false) => request<PipelineList<InterestRow>>(`/api/pipeline/interest${cached ? "?cached=1" : ""}`),
   pipelineSubmissions: (cached = false) => request<PipelineList<SubmissionRow>>(`/api/pipeline/submissions${cached ? "?cached=1" : ""}`),
+  pipelinePhd: () => request<PhdList>("/api/pipeline/phd"),
   pipelineDecision: (url: string, decision: Decision) =>
     request<{ url: string; row: number }>("/api/pipeline/daily/decision", {
       method: "POST",

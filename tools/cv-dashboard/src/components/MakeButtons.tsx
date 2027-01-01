@@ -81,7 +81,7 @@ export function MakeCvButton({ url, tab, company, state, make }: { url: string; 
   );
 }
 
-export function LetterButton({ jd, company, running, onStarted }: { jd: string; company: string; running?: boolean; onStarted: (runId: string) => void }) {
+export function LetterButton({ jd, company, running, quiet, onStarted }: { jd: string; company: string; running?: boolean; quiet?: boolean; onStarted: (runId: string) => void }) {
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -100,7 +100,7 @@ export function LetterButton({ jd, company, running, onStarted }: { jd: string; 
   };
   return (
     <>
-      <button className="btn-primary" disabled={running} onClick={() => (setErr(null), setAsk(true))}>
+      <button className={quiet ? "btn-sm" : "btn-primary"} disabled={running} onClick={() => (setErr(null), setAsk(true))}>
         {running ? "求職信產生中…" : "產生求職信"}
       </button>
       {ask && (

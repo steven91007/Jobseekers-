@@ -14,7 +14,7 @@ export const DATA_DIR = path.resolve(process.env.CV_DASHBOARD_DATA ?? path.join(
 export const RUNS_FILE = path.join(DATA_DIR, "runs.json");
 export const BOARD_FILE = path.join(DATA_DIR, "run_board.json");
 export const SHARED_LOCK_PY = "tools/cv-dashboard/scripts/shared_lock.py";
-export const DIST_DIR = path.join(DASHBOARD_DIR, "dist");
+export const DIST_DIR = process.env.CV_DASHBOARD_DIST ?? path.join(DASHBOARD_DIR, "dist");
 
 export const HOST = "127.0.0.1";
 export const API_PORT = Number(process.env.CV_DASHBOARD_PORT ?? 5174);

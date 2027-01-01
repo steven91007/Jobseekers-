@@ -235,20 +235,21 @@ application, else the first tab. The picker at the top switches tabs.
 
 ## Pipeline (the Google Sheet job pipeline)
 
-**Pipeline** (`#/pipeline`, top bar) shows three tabs of the job-tracker Google Sheet. It reads and
-writes them only through the `daily-job-tracker` Python backend: the server runs
-`push_to_sheet.py --action <name> -` (JSON on stdin and stdout), which uses the Google Sheets API
+The pages read and write the job-tracker Google Sheet only through the `daily-job-tracker` Python backend: the
+server runs `push_to_sheet.py --action <name> -` (JSON on stdin and stdout), which uses the Google Sheets API
 (`sheets_api.py`) with the shared Google login.
 
-- **每日職缺** (`#/pipeline/daily`): the daily run's jobs, newest first and then by score. Each card shows
-  the score (green 8–10 apply, amber 5–7 maybe, red ≤4 skip), the type, company · title (opens the job),
-  place and mode, the reasons and the 處理狀態. **是 / 否** writes the 決定 column at once and rolls back
-  on an error; pressing the active one again sets 未確認. Click the note to edit 備註 (Ctrl+Enter saves).
-  The 決定 filter defaults to 未確認. Cards you changed stay visible until you press 重新整理.
+- **職缺** (`#/`, `src/components/JobsView.tsx`; `#/pipeline/daily` and `/submissions` open it too): every job once, with where
+  it stands (新職缺 · 待投遞 · 已送出 · 面試中 · 已結束). `shared/jobs.ts` joins 投遞表單, 每日職缺 and 興趣職缺 by address, by the
+  linked 投遞表單 row, or by company and title in the same place. Switch 海外 / 台灣 / 博士; overseas and PhD rows show their country.
+  要投 / 不投 writes the 決定 column; pressing the active one again sets 未確認.
+- **博士**: the newest `phd_<date>.xlsx` of each `reports/` folder in every worktree of this repo (`server/phd.ts`,
+  `PHD_REPORTS_DIR` overrides), sheet AI與資工相關, without passed deadlines. Posts that ask for German are behind a check box.
+  想申請 adds the post to 興趣職缺.
 - **興趣職缺** (`#/pipeline/interest`): **貼連結** adds a job URL with an optional 備註 (the Sheet sets
   the date and skips a URL already in 興趣職缺 or 投遞表單). The rows below get their score and state when
   the daily run has processed them.
-- **投遞表單** (`#/pipeline/submissions`): the submitted or prepared applications with source, ATS, CV and
+- An application row: the submitted or prepared applications with source, ATS, CV and
   cover-letter links, 狀態 and Notion. `app_dir` is matched against the `applications` table (with or
   without the `/v3_cards` sub-folder). A match links the CV view and shows the same **Auto apply** button.
   Each row also shows 內推狀態, the 求職過程 lines and the 履歷版本 link. The referral candidates are listed
@@ -295,6 +296,7 @@ interpreter is `CV_PYTHON` (default `python3`). `npm test` uses `tools/pipeline/
 | `GET /api/claude/runs` | `{ running, queued, runs }` (runs newest first, each with `position`). |
 | `GET /api/claude/board` | The run board (same as `data/run_board.json`). |
 | `GET /api/claude/events` | SSE: `{type:"board", board}` on every board change, `{type:"board-changed", runId, jds, changedLines}` after each run. |
+| `GET /api/pipeline/phd` | `{ rows, date }`: the PhD posts of the newest phd-search reports. |
 | `GET /api/pipeline/daily` · `/interest` · `/submissions` | `{ rows, sheetUrl }` from `pipeline_list` / `interest_list` / `submissions_list` (all rows). Submission rows also carry `jd` (resolved application key or null). 503 when the Sheet is not enabled, the config is missing or the Google login needs `google_auth.py --auth`; 502 on any other backend error. |
 | `POST /api/pipeline/daily/decision` | Body `{ url, decision: "是" \| "否" \| "未確認" }` → `{ url, row }`. 400 bad URL or value, 404 when the URL is not in 每日職缺. |
 | `POST /api/pipeline/daily/note` | Body `{ url, note }` (max 2000 chars; "" clears it) → `{ url, row }`. |
