@@ -70,6 +70,11 @@ GRID_FIELDS = ("sheets(properties(sheetId,title,index,gridProperties),data(start
                "rowData(values(userEnteredValue,effectiveValue,formattedValue,hyperlink,textFormatRuns,dataValidation))))")
 
 
+# read-only actions that need fewer tabs than the five (the main tab is always read: its place is the base of the others)
+READ_TABS = {"pipeline_list": ["每日職缺"], "interest_list": ["興趣職缺"],
+             "submissions_list": ["求職追蹤表_AI 投遞", "投遞表單"], "tracker_rows": ["求職追蹤表_AI 投遞", "投遞表單"]}
+
+
 class SheetError(RuntimeError):
     pass
 
@@ -486,7 +491,7 @@ class Backend:
         fn = getattr(self, "a_" + (action or "append"), None)
         if not fn:
             raise SheetError("unknown action: " + str(action))
-        self.book.load()
+        self.book.load(READ_TABS.get(action))
         out = fn(body)
         self.book.flush()
         return {"ok": True, **out}
