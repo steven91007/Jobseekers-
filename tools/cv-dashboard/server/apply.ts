@@ -29,7 +29,7 @@ export const APPLY_PROFILE_DIR = path.resolve(process.env.APPLY_BROWSER_DIR ?? p
 export const APPLY_CDP_PORT = Number(process.env.APPLY_CDP_PORT ?? 9223);
 export const CDP_ENDPOINT = `http://127.0.0.1:${APPLY_CDP_PORT}`;
 export const PLAYWRIGHT_MCP = process.env.APPLY_PLAYWRIGHT_MCP ?? "@playwright/mcp@0.0.83";
-const GUARD_JS = path.join(DASHBOARD_DIR, "scripts", "apply-guard.js");
+export const GUARD_JS = path.join(DASHBOARD_DIR, "scripts", "apply-guard.js");
 const BROWSER_SH = path.join(DASHBOARD_DIR, "scripts", "apply-browser.sh");
 const SUBMIT_MJS = path.join(DASHBOARD_DIR, "scripts", "apply-submit.mjs");
 const SHEET_PUSH = process.env.CV_SHEET_PUSH ?? path.join(REPO_ROOT, ".claude/skills/daily-job-tracker/scripts/push_to_sheet.py");
@@ -262,7 +262,7 @@ export function prepareApply(rec: AppRec, dir: string, url: string): ApplyPlan {
   const outDir = applyDir(rec.jd);
   mkdirSync(outDir, { recursive: true });
   for (const f of readdirSync(outDir)) {
-    if (SHOT_RE.test(f) || /^(status|fields|sheet|sheet_row)\.json$|^summary\.md$|^(page|console)-.*\.(yml|log)$/.test(f)) rmSync(path.join(outDir, f), { force: true });
+    if (SHOT_RE.test(f) || /^(status|fields|sheet|sheet_row|plan)\.json$|^summary\.md$|^(page|console)-.*\.(yml|log)$/.test(f)) rmSync(path.join(outDir, f), { force: true });
   }
   writeFileSync(path.join(outDir, "url.txt"), `${url}\n`);
   const cv = findPdf(dir);
@@ -442,7 +442,7 @@ export function writeStatus(file: string, st: ApplyStatusFile): void {
 }
 
 /** The tab that holds the filled form, so the submit step reattaches to exactly that page. */
-async function findTab(url: string): Promise<string | null> {
+async function findTab(url: string, known?: string | null): Promise<string | null> {
   try {
     const res = await fetch(`${CDP_ENDPOINT}/json/list`, { signal: AbortSignal.timeout(3000) });
     const tabs = (await res.json()) as { id: string; type: string; url: string }[];
@@ -454,7 +454,7 @@ async function findTab(url: string): Promise<string | null> {
         return u;
       }
     };
-    return tabs.find((t) => t.type === "page" && norm(t.url) === norm(url))?.id ?? null;
+    return tabs.find((t) => t.type === "page" && t.id === known)?.id ?? tabs.find((t) => t.type === "page" && norm(t.url) === norm(url))?.id ?? null;
   } catch {
     return null;
   }
@@ -487,7 +487,7 @@ export async function finishApply(rec: AppRec, plan: ApplyPlan, run: ClaudeRun):
     st.blocker = "the fill run did not record the final submit button (submitControl.text)";
   }
   st.cdpEndpoint = CDP_ENDPOINT;
-  st.targetId = await findTab(st.url);
+  st.targetId = await findTab(st.url, st.targetId);
   st.runId = run.id;
   writeStatus(file, st);
   if (st.state === "job_closed") await reportClosed(rec, plan.url, st.blocker || "網頁顯示職缺已關閉");

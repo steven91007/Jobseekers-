@@ -843,3 +843,23 @@ table.plain { width: 100%; border-collapse: collapse; font-size: 13px; }
 .bell-undo { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .bell-empty, .bell-foot { margin: 0; padding: 12px 14px; border-top: 1px solid var(--border); font-size: 13px; }
 .bell-menu .error { margin: 0 14px 10px; }
+
+/* 用人主管 */
+.hm { margin: 12px 0; }
+.hm-person { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.hm-person:first-of-type { border-top: 0; padding-top: 0; }
+.hm-score { font-size: 24px; font-weight: 700; text-align: center; }
+.hm-main { overflow-wrap: anywhere; }
+.hm-main summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.hm-main ul { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; }
+.hm-actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; text-align: center; }
+.hm-note { padding: 6px 10px; border-radius: 6px; margin: 6px 0; }
+.hm-sent { margin-top: 6px; display: grid; gap: 4px; }
+.hm-guesses { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; }
+.hm-to { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.hm-form { display: grid; gap: 6px; margin-top: 12px; }
+.hm-form textarea { font: inherit; width: 100%; resize: vertical; }
+.hm-check { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0 0 10px; }
+.hm-check dt { color: var(--muted); } .hm-check dd { margin: 0; overflow-wrap: anywhere; }
+.hm-body { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: var(--surface-2); padding: 10px; border-radius: 6px; }
+@media (max-width: 640px) { .hm-person { grid-template-columns: 40px minmax(0, 1fr); } .hm-actions { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; } }

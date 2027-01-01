@@ -252,6 +252,8 @@ export interface CustomRun {
   /** Called when the run leaves the queue. */
   prompt: () => string;
   argv: (prompt: string) => string[];
+  /** Program to run instead of Claude; it prints the same kind of log lines. */
+  command?: string;
   cwd: string;
   timeoutMs?: number;
   /** Runs right before spawning (e.g. start the browser); a message is logged as a system event. */
@@ -483,7 +485,8 @@ export class ClaudeRunner extends EventEmitter {
       argv = claudeArgv(prompt);
     }
     run.prompt = prompt;
-    run.argv = [CLAUDE_BIN, ...argv];
+    const bin = custom?.command ?? CLAUDE_BIN;
+    run.argv = [bin, ...argv];
     run.status = "running";
     run.startedAt = new Date().toISOString();
     const cvFile = path.join(absAppDir, "03_cv.md");
@@ -495,7 +498,7 @@ export class ClaudeRunner extends EventEmitter {
     for (const k of PARENT_SESSION_VARS) delete env[k];
 
     // detached → own process group, so kill() can take down the build/library scripts claude spawned
-    const child = spawn(CLAUDE_BIN, argv, { cwd: custom?.cwd ?? REPO_ROOT, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const child = spawn(bin, argv, { cwd: custom?.cwd ?? REPO_ROOT, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
     const a: Active = {
       run,
       appDir: absAppDir,

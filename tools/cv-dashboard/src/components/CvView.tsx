@@ -5,6 +5,7 @@ import { Badge, BoldText, Highlight, Modal, layoutTone, scoreColor, statusTone, 
 import { PickModal } from "./PickModal";
 import { FormAnswersButton } from "./FormAnswers";
 import { ApplyButton, ApplyStatusPanel, useApplyInfo } from "./ApplyBits";
+import { HmPanel } from "./HmPanel";
 import { LetterButton } from "./MakeButtons";
 import { AlignModal, ClaimBadge, ConceptKeywordGroups, GapsPanel } from "./ConceptBits";
 import { BulletRefList, ItemNotionLink, NotionLink, VariantList, swapInstruction, variantInstruction } from "./LibraryBits";
@@ -331,6 +332,7 @@ export function CvView({ jd, reloadKey, changedLines, onAsk, onOpenRun }: Props)
         </div>
         <ApplyStatusPanel key={jd} jd={jd} info={apply.info} error={apply.error} onChanged={apply.reload} />
       </div>
+      <HmPanel key={`hm-${jd}`} jd={jd} company={row.company} />
 
       <div className="panes">
         <div className="pane-left">{sections.map(renderSection)}</div>

@@ -171,7 +171,7 @@
       const f = find(key);
       if (!f) return null;
       const el = f.els[0];
-      el.scrollIntoView({ block: "center" });
+      el.scrollIntoView({ block: "center", behavior: "instant" });
       const box = f.type === "combobox" ? el.closest('[class*="control" i]') || el : el;
       const again = find(key); // frame offsets after the scroll
       const r = box.getBoundingClientRect();
@@ -195,8 +195,11 @@
       if (!o.length) o = [...f.doc.querySelectorAll("[role=option]")].filter(shown);
       const el = o.find((e) => clean(e.textContent) === text) || o.find((e) => low(e.textContent) === low(text));
       if (!el) return null;
-      el.scrollIntoView({ block: "nearest" });
+      el.scrollIntoView({ block: "nearest", behavior: "instant" });
       const r = el.getBoundingClientRect();
+      // the click must land on this very option, not on a neighbour or something on top
+      const hit = f.doc.elementFromPoint(r.left + Math.min(r.width / 2, 60), r.top + r.height / 2);
+      if (!hit || !(el === hit || el.contains(hit))) return null;
       return { x: f.x + r.left + Math.min(r.width / 2, 60), y: f.y + r.top + r.height / 2 };
     },
     expanded(key) {
@@ -208,7 +211,7 @@
       const f = find(key);
       if (!f) return false;
       const el = f.els[0];
-      el.scrollIntoView({ block: "center" });
+      el.scrollIntoView({ block: "center", behavior: "instant" });
       el.focus();
       el.select?.();
       return f.doc.activeElement === el;

@@ -26,7 +26,7 @@ export class FormError extends Error {
   }
 }
 
-interface RawField {
+export interface RawField {
   key: string;
   label: string;
   type: FormFieldType;
@@ -44,7 +44,7 @@ const comboOptions = new Map<string, string[]>();
 /** One reader or writer per tab. */
 const turn = new Map<string, Promise<unknown>>();
 
-class FormTab {
+export class FormTab {
   constructor(private cdp: Cdp, private id: string) {}
 
   private async page<T>(call: string): Promise<T> {
@@ -91,8 +91,22 @@ class FormTab {
     return fields;
   }
 
+  /** What a search list offers for this text. */
+  async look(key: string, text: string): Promise<string[]> {
+    await this.cdp.send("Page.bringToFront").catch(() => undefined);
+    await this.open(key);
+    await this.cdp.send("Input.insertText", { text });
+    let o: string[] = [];
+    for (let i = 0; i < 20 && !o.length; i++) {
+      await sleep(200);
+      o = await this.page<string[]>(`list(${JSON.stringify(key)})`);
+    }
+    await this.shut(key);
+    return o;
+  }
+
   /** Writes one answer and returns what the page then shows. */
-  async write(f: RawField, answer: string[]): Promise<string[]> {
+  async write(f: RawField, answer: string[], search = answer[0]): Promise<string[]> {
     const k = JSON.stringify(f.key);
     await this.cdp.send("Page.bringToFront").catch(() => undefined);
     if (f.type === "file") throw new FormError(400, "檔案請在即時瀏覽器上傳");
@@ -102,7 +116,7 @@ class FormTab {
       let p = await this.page<Point | null>(`pickOption(${k}, ${JSON.stringify(answer[0])})`);
       if (!p) {
         // long or remote list: type to filter it
-        await this.cdp.send("Input.insertText", { text: answer[0] });
+        await this.cdp.send("Input.insertText", { text: search });
         for (let i = 0; i < 20 && !p; i++) {
           await sleep(150);
           p = await this.page<Point | null>(`pickOption(${k}, ${JSON.stringify(answer[0])})`);
@@ -134,7 +148,7 @@ class FormTab {
 
 const statusOf = (jd: string) => readJson<ApplyStatusFile>(path.join(applyDir(jd), "status.json"));
 
-async function withTab<T>(jd: string, fn: (tab: FormTab, url: string) => Promise<T>): Promise<T | null> {
+export async function withTab<T>(jd: string, fn: (tab: FormTab, url: string) => Promise<T>): Promise<T | null> {
   const st = statusOf(jd);
   if (!st || st.state === "submitted" || st.state === "submitting") return null;
   const tabs = await listTargets().catch(() => []);
@@ -240,10 +254,10 @@ const SUGGEST_SCHEMA = {
 };
 
 /** The AI answers the blank questions from the saved answers, the standing answers and the CV. */
-export async function suggest(rec: AppRec, dir: string): Promise<FormSuggestResult> {
+export async function suggest(rec: AppRec, dir: string, skip: (f: RawField) => boolean = () => false): Promise<FormSuggestResult> {
   const before = await withTab(rec.jd, (tab) => tab.scan());
   if (!before) throw new FormError(409, CLOSED);
-  const blank = before.filter((f) => !f.value.length && f.type !== "file");
+  const blank = before.filter((f) => !f.value.length && f.type !== "file" && !skip(f));
   const out: Omit<FormSuggestResult, "view"> = { filled: [], left: [], failed: [] };
   if (blank.length) {
     const doc = (title: string, file: string) => (existsSync(file) ? `\n<${title}>\n${(readText(file) ?? "").slice(0, 20000)}\n</${title}>` : "");

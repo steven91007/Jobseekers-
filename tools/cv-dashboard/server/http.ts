@@ -3,9 +3,11 @@ import { createGzip, gzip } from "node:zlib";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ClaudeTarget, TargetKind } from "../shared/types.js";
 import { appDir, applicationDetail, getApplicationRec, listApplications } from "./application.js";
-import { findPdf } from "./artifacts.js";
+import { findPdf, writeJson } from "./artifacts.js";
 import { ClaudeRunner } from "./claude.js";
 import { DIST_DIR } from "./config.js";
 import { pickSuggestion } from "./libcli.js";
@@ -29,6 +31,8 @@ import {
 } from "./apply.js";
 import { ANSWERS_TIMEOUT_MS, answersArgv, answersInfo, answersPrompt, saveQuestions, validQuestions } from "./answers.js";
 import { alignFor, gapsFor, sotLeadsFor, invalidateConceptCache } from "./concepts.js";
+import { HmError, hmAction, hmView } from "./hm.js";
+import { greenhouseUrl } from "./greenhouse.js";
 import { FormError, answerField, formView, suggest } from "./form.js";
 import { editMemory, forget, listMemory } from "./memory.js";
 import { letterRun, makeCv, makeJobs } from "./produce.js";
@@ -54,6 +58,8 @@ const MIME: Record<string, string> = {
   ".ico": "image/x-icon",
   ".json": "application/json",
 };
+
+const GREENHOUSE_RUN = fileURLToPath(new URL("./greenhouse-run.ts", import.meta.url));
 
 /** Applications being checked before a fill run, or being sent: one at a time. */
 const checking = new Set<string>();
@@ -125,6 +131,15 @@ function guardLive(req: IncomingMessage): void {
   const origin = req.headers.origin;
   if (origin !== undefined && !originAllowed(origin)) throw new HttpError(403, `Origin not allowed: ${origin}`);
   if (req.headers["sec-fetch-site"] === "cross-site") throw new HttpError(403, "Cross-site request refused");
+}
+
+/** Steps that spend credits or send mail: only from this very page. Any https://*.ts.net origin is not enough here,
+ *  because anyone can publish a page under ts.net. */
+function guardSamePage(req: IncomingMessage): void {
+  guardLive(req);
+  const origin = req.headers.origin;
+  if (!origin) throw new HttpError(403, "Origin required");
+  if (!ALLOWED_ORIGINS.has(origin) && new URL(origin).host !== String(req.headers.host ?? "")) throw new HttpError(403, `Origin not allowed: ${origin}`);
 }
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
@@ -324,6 +339,21 @@ export function createApp(runner = new ClaudeRunner()) {
           return json(res, 202, { runId: run.id, position: runner.position(run.id) ?? 0, status: run.status });
         }
       }
+      // the hiring manager: find, score, address, draft, preview, send (two clicks)
+      if (parts[3] === "hm") {
+        guardLive(req);
+        try {
+          if (parts.length === 4 && method === "GET") return json(res, 200, await hmView(rec));
+          if (parts.length === 5 && method === "POST") {
+            guardSamePage(req);
+            return json(res, 200, await hmAction(rec, parts[4], (await readBody(req)) as Record<string, unknown>));
+          }
+        } catch (e) {
+          if (e instanceof HmError) throw new HttpError(e.status, e.message);
+          throw e;
+        }
+        throw new HttpError(404, "Not found");
+      }
       if (parts[3] === "letter" && parts.length === 4 && method === "POST") {
         const busy = runner.list().find((r) => r.jd === rec.jd && r.mode === "letter" && (r.status === "running" || r.status === "queued"));
         if (busy) throw new HttpError(409, "這份申請的求職信已在產生中", { runId: busy.id });
@@ -384,6 +414,9 @@ export function createApp(runner = new ClaudeRunner()) {
           } catch (e) {
             throw new HttpError(400, e instanceof Error ? e.message : String(e));
           }
+          // a Greenhouse form is filled by a program; a letter that must be written first still needs the AI run
+          const program = greenhouseUrl(url) && !(plan.coverGenerate && plan.pluginRoot) ? path.join(plan.outDir, "plan.json") : null;
+          if (program) writeJson(program, { rec, appDir: dir, plan });
           const run = runner.start({
             jd: rec.jd,
             appDir: dir,
@@ -397,8 +430,9 @@ export function createApp(runner = new ClaudeRunner()) {
                 const b = ensureApplyBrowser();
                 return b.ok ? `browser: ${b.message}` : `browser start failed: ${b.message}`;
               },
-              prompt: () => applyPrompt(rec, plan),
-              argv: (prompt) => applyArgv(prompt, plan),
+              command: program ? process.execPath : undefined,
+              prompt: () => (program ? `Greenhouse form filled by server/greenhouse.ts: ${url}` : applyPrompt(rec, plan)),
+              argv: (prompt) => (program ? ["--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href, GREENHOUSE_RUN, program] : applyArgv(prompt, plan)),
               afterExit: (r) => finishApply(rec, plan, r),
             },
           });

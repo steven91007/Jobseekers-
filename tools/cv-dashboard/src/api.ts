@@ -1,3 +1,4 @@
+import type { HmView, MailPreview } from "../shared/hm";
 import type {
   ApplicationDetail,
   ApplicationRow,
@@ -56,6 +57,10 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ questions }),
     }),
+  hm: (jd: string) => request<HmView>(`/api/applications/${encodeURIComponent(jd)}/hm`),
+  hmDo: (jd: string, action: "find" | "email" | "free" | "draft" | "send" | "look" | "check" | "stop" | "remove", body: Record<string, unknown> = {}) =>
+    request<HmView>(`/api/applications/${encodeURIComponent(jd)}/hm/${action}`, post(body)),
+  hmPrepare: (jd: string, body: Record<string, unknown>) => request<MailPreview>(`/api/applications/${encodeURIComponent(jd)}/hm/prepare`, post(body)),
   applications: () => request<ApplicationRow[]>("/api/applications"),
   application: (jd: string) => request<ApplicationDetail>(`/api/applications/${encodeURIComponent(jd)}`),
   pick: (jd: string) => request<PickSuggestion>(`/api/applications/${encodeURIComponent(jd)}/pick`),
