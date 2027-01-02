@@ -405,6 +405,31 @@ describe.skipIf(!chromium)("Confirm & submit (local fixture form, real Chromium)
     expect(covered.sent).toBe(0);
   }, 40_000);
 
+  it("a guard dialog nobody answers is cancelled; \"Apply now\" on an advert without a form is no submit", async () => {
+    process.env.APPLY_DIALOG_MS = "1500";
+    const { watchDialogs, stopWatchingDialogs } = await import("../server/dialogs");
+    const { Cdp } = await import("../server/live");
+    const open = async (body: string) => {
+      const t = (await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/new?${encodeURIComponent("about:blank")}`, { method: "PUT" })).json()) as { webSocketDebuggerUrl: string };
+      const page = await Cdp.connect(t.webSocketDebuggerUrl);
+      await page.send("Page.enable"); // as a fill run that does not answer
+      const html = `<body>${body}<script>${readFileSync(path.resolve(__dirname, "../scripts/apply-guard.js"), "utf-8")}</script>`;
+      await page.send("Runtime.evaluate", { expression: `document.open(); document.write(${JSON.stringify(html)}); document.close(); window.n = 0; document.querySelector("button").onclick = () => n++` });
+      return page;
+    };
+    const click = `document.querySelector("button").click(); n`;
+    const value = async (p: Promise<{ result: { value: unknown } } | undefined>) => (await p)?.result.value;
+    const advert = await open("<button>Apply now</button>");
+    expect(await value(advert.sendT("Runtime.evaluate", { expression: click }, 3000))).toBe(1);
+    const form = await open("<input type=email><button>Apply now</button>");
+    await watchDialogs();
+    const t0 = Date.now();
+    expect(await value(form.sendT("Runtime.evaluate", { expression: click }, 10_000))).toBe(0); // cancelled: the page never got the click
+    expect(Date.now() - t0).toBeGreaterThan(1000);
+    for (const p of [advert, form]) p.close();
+    stopWatchingDialogs();
+  }, 20_000);
+
   it("Playwright MCP (as the fill run uses it): cover-letter PDF uploaded via click → file_upload, letter text pasted", async () => {
     const ws = path.join(dataDir, "mcp-ws");
     mkdirSync(ws, { recursive: true });

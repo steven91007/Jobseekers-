@@ -34,7 +34,7 @@ export class LiveError extends Error {
   }
 }
 
-type CdpMsg = { id?: number; method?: string; params?: Record<string, any>; result?: any; error?: { message: string } };
+type CdpMsg = { id?: number; sessionId?: string; method?: string; params?: Record<string, any>; result?: any; error?: { message: string } };
 
 /** Minimal CDP client on one page target (same shape as scripts/apply-submit.mjs). */
 export class Cdp {
@@ -73,12 +73,12 @@ export class Cdp {
       };
     });
   }
-  send<T = any>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  send<T = any>(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<T> {
     if (this.closed) return Promise.reject(new Error("CDP connection closed"));
     return new Promise((res, rej) => {
       const i = ++this.id;
       this.pending.set(i, { res, rej });
-      this.ws.send(JSON.stringify({ id: i, method, params }));
+      this.ws.send(JSON.stringify({ id: i, method, params, sessionId }));
     });
   }
   /** send() that gives up waiting after ms (the command still runs; e.g. a click that opened a dialog). */
@@ -550,6 +550,8 @@ class LiveSession {
 }
 
 const sessions = new Map<string, LiveSession>();
+/** Somebody is looking at this tab in the live view. */
+export const watched = (targetId: string): boolean => (sessions.get(targetId)?.viewers.size ?? 0) > 0;
 const connecting = new Map<string, Promise<LiveSession>>();
 
 function checkTargetId(id: string): void {

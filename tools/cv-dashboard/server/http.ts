@@ -33,6 +33,7 @@ import {
 import { ANSWERS_TIMEOUT_MS, answersArgv, answersInfo, answersPrompt, saveQuestions, validQuestions } from "./answers.js";
 import { alignFor, gapsFor, sotLeadsFor, invalidateConceptCache } from "./concepts.js";
 import { bulkList, dismissFill, fillList, fillMessage, notifyMac, quotaGone, tooManyOpen } from "./fills.js";
+import { watchDialogs } from "./dialogs.js";
 import { HmError, hmAction, hmView } from "./hm.js";
 import { portalOf } from "../shared/portal.js";
 import { greenhouseUrl } from "./greenhouse.js";
@@ -207,6 +208,7 @@ export function createApp(runner = new ClaudeRunner()) {
     runner.resume();
     return l;
   };
+  setInterval(() => void (runner.list().some((r) => r.mode === "apply" && r.status === "running") && watchDialogs()), 15_000).unref();
   setInterval(() => void (runner.batchIds().length && fillsNow().catch(() => undefined)), 20_000).unref();
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -447,6 +449,7 @@ export function createApp(runner = new ClaudeRunner()) {
               timeoutMs: APPLY_TIMEOUT_MS,
               beforeLaunch: () => {
                 const b = ensureApplyBrowser();
+                if (b.ok) void watchDialogs();
                 return b.ok ? `browser: ${b.message}` : `browser start failed: ${b.message}`;
               },
               command: program ? process.execPath : undefined,
