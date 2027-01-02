@@ -1,11 +1,14 @@
 // The bell: what the candidate has to do now, from the kept mails and interviews and the statuses in 投遞表單.
+import { FILL_LABEL, fillGroup, type Fill } from "./fills.js";
 import { stageOf, urlKey } from "./jobs.js";
 import type { FormMail, FormMailList, SubmissionRow } from "./pipeline.js";
 
-export type TodoType = "interview" | "offer" | "invite" | "form" | "reply" | "request" | "rejection" | "status";
+export type TodoType = "interview" | "offer" | "invite" | "fill" | "stuck" | "form" | "reply" | "request" | "rejection" | "status";
 
 export interface Todo {
   key: string;
+  /** Auto fill: questions still open. */
+  blank?: number;
   type: TodoType;
   /** Entry to mark as done; null = it goes away when the status is changed. */
   id: string | null;
@@ -32,6 +35,8 @@ const TEXT: Record<TodoType, string> = {
   interview: "準備面試",
   offer: "公司來信談 offer,看信後回覆",
   invite: "公司來信安排面試,看信後回覆時間",
+  fill: "自動填表好了,請確認後送出",
+  stuck: "自動填表卡住了",
   form: "填公司寄來的補充表單",
   reply: "面試中的公司來信,看看是不是結果或下一步",
   request: "公司要你補資料或做測驗,看信後回覆",
@@ -44,8 +49,11 @@ const MAIL: Record<string, TodoType> = { offer: "offer", interview: "invite", re
 
 const typeOf = (m: FormMail): TodoType => (m.kind === "interview" ? "interview" : m.kind === "mail" ? (MAIL[m.what ?? ""] ?? "reply") : "form");
 
+/** ISO time → the local time the mails use. */
+const local = (iso: string) => (iso ? new Date(iso).toLocaleString("sv-SE").replace(" ", "T").slice(0, 16) : "");
+
 /** now: local time as "2027-01-01T13:40". */
-export function todos(list: FormMailList, subs: SubmissionRow[], now: string): TodoList {
+export function todos(list: FormMailList, subs: SubmissionRow[], now: string, fills: Fill[] = []): TodoList {
   const items: Todo[] = [];
   const mailed = new Set<string>(), prep = new Set<string>();
   for (const m of [...list.items].sort((a, b) => b.date.localeCompare(a.date))) {
@@ -67,6 +75,15 @@ export function todos(list: FormMailList, subs: SubmissionRow[], now: string): T
       prep.add(same);
       items.push({ ...base, key: `status-${sub.row}`, type: "status", id: null, text: TEXT.status, link: "", mail, sub: { row: Number(sub.row), url: sub.url, status: sub.status, to: "履歷送出" } });
     }
+  }
+  for (const f of fills) {
+    const group = fillGroup(f.state);
+    if (f.dismissed || (group !== "confirm" && group !== "stuck")) continue;
+    // sent or ended by hand meanwhile: nothing to confirm any more
+    const row = subs.find((s) => s.jd === f.jd);
+    if (row && stageOf(row.status) !== "prep") continue;
+    const text = group === "stuck" ? `自動填表:${FILL_LABEL[f.state]}` : f.blank ? `自動填表好了,還有 ${f.blank} 題要你回答,再確認送出` : TEXT.fill;
+    items.push({ key: `fill-${f.jd}`, type: group === "confirm" ? "fill" : "stuck", id: null, company: f.company, title: f.title, text, date: local(f.at), link: "", mail: null, jd: f.jd, sub: null, blank: f.blank });
   }
   const soonest = (a: Todo, b: Todo) => (a.type === "interview" ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date));
   items.sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type) || soonest(a, b));

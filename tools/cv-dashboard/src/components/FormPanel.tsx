@@ -30,7 +30,6 @@ export function useForm(jd: string, enabled: boolean) {
 const isBlank = (f: FormField) => !f.value.length && f.type !== "file";
 const toCheck = (f: FormField) => f.value.length > 0 && (f.source === "generated" || f.source === "inferred" || f.source === "ai");
 export const blankRequired = (v: FormView) => v.fields.filter((f) => !f.value.length && f.required).length;
-export const unchecked = (v: FormView) => v.fields.filter(toCheck).length;
 
 const SOURCE: Partial<Record<NonNullable<FormField["source"]>, { label: string; tone: string }>> = {
   ai: { label: "AI 判斷 · 請確認", tone: "badge-warn" },

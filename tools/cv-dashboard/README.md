@@ -22,6 +22,8 @@ Then open <http://localhost:5173> in Windows Chrome. WSL forwards localhost. On 
 | `npm run build && npm start` | Builds the frontend into `dist/` and serves it from the API at <http://localhost:5174>. |
 | `npm test` | Vitest: matcher parity with all six `07_external_ats.json`, the TOMRA parse, the library links and variants, and the HTTP API (with a fake `claude`). |
 | `npm run typecheck` | `tsc --noEmit` over client, server, shared code and tests. |
+| `npm run ui:check` | Clicks through the applying flow in a browser on invented data and keeps the pictures (`e2e/`, skill `ui-check`). |
+| `npm run ui:review` | Codex reviews the user experience from those pictures. |
 | `npm run smoke` | Checks a running API. Add `-- --claude` to also make two real concurrent read-only Claude runs (TOMRA + Ixopay) and write `SMOKE.md`. |
 
 Environment overrides:
@@ -32,6 +34,8 @@ Environment overrides:
 - `CLAUDE_BIN`: Claude CLI, default `claude`.
 - `CV_DASHBOARD_DATA`: folder for the run history, run board and lock files.
 - `MAX_CONCURRENT_RUNS`: how many Claude runs may work at once, default 3.
+- `MAX_CONCURRENT_FILLS`: how many form fills may run at once, default 5 (slots of their own).
+- `MAX_OPEN_FORMS`: 全部自動填 opens no new form while this many filled ones wait for the candidate, default 20 (every form is an open tab).
 
 ## Screens
 
@@ -255,7 +259,9 @@ server runs `push_to_sheet.py --action <name> -` (JSON on stdin and stdout), whi
   page older than the Sheet is refused (409), and a posting without an application gets its 投遞表單 row.
 - **統計** (`#/report`): conversion per stage, days between stages, months and countries, interview notes. See *History* below.
 - **博士**: `reports/phd_<date>.xlsx`, written by the nightly run (without one here: the newest of every worktree of this repo;
-  `PHD_REPORTS_DIR` overrides; `server/phd.ts`), sheet AI與資工相關, without passed deadlines. Posts that ask for German are behind a check box.
+  `PHD_REPORTS_DIR` overrides; `server/phd.ts`), sheet AI與資工相關, without passed deadlines. Posts that ask for German are behind a check box;
+  another one keeps only those that do not need it. An opened post shows the sentence of the ad that decides (`phd/german.py`)
+  and why it got its score of 10 (`phd/score.py`; it replaces the 興趣職缺 score of the same post on this page).
   想申請 adds the post to 興趣職缺.
 - **興趣職缺** (`#/pipeline/interest`): **貼連結** adds a job URL with an optional 備註 (the Sheet sets
   the date and skips a URL already in 興趣職缺 or 投遞表單). The rows below get their score and state when

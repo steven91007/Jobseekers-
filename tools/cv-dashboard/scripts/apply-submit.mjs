@@ -221,10 +221,11 @@ async function main() {
     writeStatus({ editsApplied: results.length });
   }
 
-  // 3. locate the exact control the fill run recorded
+  // 3. locate the exact control the fill run recorded. The full-page screenshot comes first: on a long page it
+  // moves the scroll position, and a click at a position measured before it lands next to the button.
   await cdp.send("Page.bringToFront").catch(() => undefined);
   const want = label.replace(/\s+/g, " ").toLowerCase();
-  const rect = await evaluate(`(() => {
+  const locate = () => evaluate(`(() => {
     const norm = (s) => String(s || "").replace(/\\s+/g, " ").trim().toLowerCase();
     const els = [...document.querySelectorAll("button, input[type=submit], input[type=button], [role=button], a")]
       .filter((e) => norm(e.innerText || e.value || e.getAttribute("aria-label")) === ${JSON.stringify(want)});
@@ -232,17 +233,29 @@ async function main() {
     if (!el) return null;
     el.scrollIntoView({ block: "center", behavior: "instant" }); // a smooth scroll would still be moving when we click
     const r = el.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2, n: els.length, disabled: !!el.disabled };
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const top = document.elementFromPoint(x, y);
+    return { x, y, n: els.length, disabled: !!el.disabled, hit: !!top && els.some((e) => e.contains(top)) };
   })()`);
-  if (!rect) fail("submit_failed", `submit control "${label}" not found on the page`);
-  if (rect.disabled) fail("submit_failed", `submit control "${label}" is disabled (a required field is probably still empty)`);
-  await sleep(300);
-  const before = await evaluate("location.href");
   const pre = await shot("pre-submit.png");
+  let rect = null;
+  for (let i = 0, last = null; i < 10; i++) {
+    rect = await locate();
+    if (!rect) fail("submit_failed", `submit control "${label}" not found on the page`);
+    if (rect.disabled) fail("submit_failed", `submit control "${label}" is disabled (a required field is probably still empty)`);
+    // the button is on top at that point, and has stopped moving
+    if (rect.hit && last && Math.abs(last.x - rect.x) < 1 && Math.abs(last.y - rect.y) < 1) break;
+    last = rect;
+    rect = null;
+    await sleep(200);
+  }
+  // nothing was clicked: the form is still filled, so it goes back to "waiting for the candidate's OK"
+  if (!rect) fail("filled_awaiting_confirm", "沒有送出:送出按鈕被別的東西擋住(例如 cookie 視窗)。請在即時瀏覽器關掉它,再按一次送出,不用重新填。");
+  const before = await evaluate("location.href");
 
   // 4. the click (trusted mouse event → guard confirm() → accepted above → submit)
   clickedAt = Date.now();
-  writeStatus({ submitStartedAt: now() });
+  writeStatus({ submitStartedAt: now(), submitError: undefined });
   for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
     await cdp.send("Input.dispatchMouseEvent", { type, x: rect.x, y: rect.y, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 });
   }
@@ -272,6 +285,9 @@ async function main() {
     }
   }
   await sleep(500);
+  // Surely not sent: our guard never asked, the page sent nothing, and it still shows the button.
+  const untouched = !confirmed && !rejected && !guardAccepted && !net.size && after === before &&
+    (await evaluate("!!window.__applyGuard").catch(() => false)) && !!(await locate().catch(() => null));
   const conf = await shot("confirmation.png");
   cdp.close();
   try {
@@ -295,6 +311,7 @@ async function main() {
     console.log(JSON.stringify({ state: "submitted", confirmationText: confirmed }));
     return;
   }
+  if (untouched) fail("filled_awaiting_confirm", "沒有送出:網頁沒有反應,也沒有送出任何資料。表單還在,可以再按一次送出,不用重新填。", common);
   writeStatus({
     state: "submit_uncertain",
     submitted: false,

@@ -11,7 +11,7 @@ from xml.etree import ElementTree as ET
 NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 KEYS = {"AI/CS 相關": "fit", "國家": "country", "來源類別": "group", "大學/機構": "university", "職缺": "title", "刊登日": "posted",
-        "截止日": "deadline", "德語": "german", "類型": "kind", "相關關鍵字": "words", "連結": "url"}
+        "截止日": "deadline", "德語": "german", "德語程度": "level", "德語原文": "quote", "德語說明": "why", "評分": "score", "評分原因": "reasons", "類型": "kind", "相關關鍵字": "words", "連結": "url"}
 SHEET = "AI與資工相關"
 
 

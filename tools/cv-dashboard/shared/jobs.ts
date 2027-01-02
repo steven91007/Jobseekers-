@@ -154,6 +154,7 @@ export function mergeJobs(subs: SubmissionRow[], daily: DailyRow[], interest: In
     const hit = byUrl.get(urlKey(p.url));
     if (hit) {
       hit.phd = p;
+      hit.score = num(p.score) ?? hit.score; // the score for a doctorate, like its neighbours in the list
       hit.country ||= countryZh(p.country);
       hit.company ||= p.university; // a link just added to 興趣職缺 has no name yet
       hit.title ||= p.title;
@@ -162,7 +163,7 @@ export function mergeJobs(subs: SubmissionRow[], daily: DailyRow[], interest: In
     }
     const j: Job = {
       key: `p${urlKey(p.url)}`, region: "phd", stage: "new", status: "還沒申請", country: countryZh(p.country), city: "", company: p.university, title: p.title, url: p.url,
-      date: p.posted || p.seen, score: null, phd: p,
+      date: p.posted || p.seen, score: num(p.score), phd: p,
     };
     jobs.push(j);
     byUrl.set(urlKey(p.url), j);

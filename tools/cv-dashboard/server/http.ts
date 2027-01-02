@@ -28,10 +28,13 @@ import {
   reportClosed,
   writeClosed,
   validJobUrl,
+  portalHelp,
 } from "./apply.js";
 import { ANSWERS_TIMEOUT_MS, answersArgv, answersInfo, answersPrompt, saveQuestions, validQuestions } from "./answers.js";
 import { alignFor, gapsFor, sotLeadsFor, invalidateConceptCache } from "./concepts.js";
+import { bulkList, dismissFill, fillList, fillMessage, notifyMac, quotaGone, tooManyOpen } from "./fills.js";
 import { HmError, hmAction, hmView } from "./hm.js";
+import { portalOf } from "../shared/portal.js";
 import { greenhouseUrl } from "./greenhouse.js";
 import { FormError, answerField, formView, suggest } from "./form.js";
 import { editMemory, forget, listMemory } from "./memory.js";
@@ -198,6 +201,13 @@ function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string
 export function createApp(runner = new ClaudeRunner()) {
   // A finished run may have changed the library: align/gaps are recomputed on the next request.
   runner.on("board-changed", () => invalidateConceptCache());
+  /** Look at the open forms again; a batch that waited for room goes on. */
+  const fillsNow = async () => {
+    const l = await fillList(runner.list());
+    runner.resume();
+    return l;
+  };
+  setInterval(() => void (runner.batchIds().length && fillsNow().catch(() => undefined)), 20_000).unref();
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
     const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
@@ -208,6 +218,14 @@ export function createApp(runner = new ClaudeRunner()) {
       throw new HttpError(404, "Not found");
     }
     if (method !== "GET" && method !== "HEAD") guardMutation(req);
+
+    // /api/apply/fills — the auto fill of every application
+    if (parts[1] === "apply" && parts[2] === "fills" && parts.length === 3 && method === "GET") return json(res, 200, await fillsNow());
+    // /api/apply/bulk — 全部自動填: what can be filled (GET), stop the waiting ones (DELETE)
+    if (parts[1] === "apply" && parts[2] === "bulk" && parts.length === 3) {
+      if (method === "GET") return json(res, 200, bulkList());
+      if (method === "DELETE") return json(res, 200, { cancelled: runner.batchIds().filter((id) => runner.cancel(id)).length });
+    }
 
     // /api/apply/live — see and control the apply browser (frames in memory only)
     if (parts[1] === "apply" && parts[2] === "live") {
@@ -232,7 +250,7 @@ export function createApp(runner = new ClaudeRunner()) {
           if (name === "daily" || name === "interest" || name === "submissions") return json(res, 200, await list(name, url.searchParams.get("cached") === "1"));
           if (parts[2] === "phd") return json(res, 200, await phdList());
           if (parts[2] === "make-cv") return json(res, 200, makeJobs());
-          if (parts[2] === "todo") return json(res, 200, await todoList());
+          if (parts[2] === "todo") return json(res, 200, await todoList((await fillList(runner.list())).fills));
           if (parts[2] === "form-mail") return json(res, 200, formMail());
           if (parts[2] === "history") return json(res, 200, await trackerDump(url.searchParams.get("fresh") === "1"));
         }
@@ -389,6 +407,7 @@ export function createApp(runner = new ClaudeRunner()) {
           const body = (await readBody(req)) as Record<string, unknown>;
           const url = body.url === undefined || body.url === "" ? jobUrl(rec.jd, dir).url : validJobUrl(body.url);
           if (!url) throw new HttpError(400, "A valid http(s) job URL is required");
+          if (portalOf(url)) throw new HttpError(409, portalHelp(portalOf(url)!), { code: "portal" });
           const busy = runner.list().find((r) => r.jd === rec.jd && r.mode === "apply" && (r.status === "running" || r.status === "queued"));
           if (busy) throw new HttpError(409, "An Apply run for this application is already queued or running", { runId: busy.id });
           if (checking.has(rec.jd)) throw new HttpError(409, "正在檢查這個職缺,請稍等");
@@ -433,10 +452,23 @@ export function createApp(runner = new ClaudeRunner()) {
               command: program ? process.execPath : undefined,
               prompt: () => (program ? `Greenhouse form filled by server/greenhouse.ts: ${url}` : applyPrompt(rec, plan)),
               argv: (prompt) => (program ? ["--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href, GREENHOUSE_RUN, program] : applyArgv(prompt, plan)),
-              afterExit: (r) => finishApply(rec, plan, r),
+              hold: body.batch === true ? tooManyOpen : undefined,
+              afterExit: async (r) => {
+                const st = await finishApply(rec, plan, r);
+                if (r.status !== "succeeded" && quotaGone(r.resultText)) for (const id of runner.batchIds()) runner.cancel(id);
+                if (runner.batchIds().length) await fillList(runner.list()); // counts the form that has just been filled
+                if (r.status === "cancelled") return;
+                const text = fillMessage(st);
+                runner.emit("note", { type: "fill-done", jd: rec.jd, company: rec.company || rec.jd, title: rec.title ?? "", state: st.state, text });
+                notifyMac(rec.company || rec.jd, text);
+              },
             },
           });
           return json(res, 202, { runId: run.id, position: runner.position(run.id) ?? 0, status: run.status, url });
+        }
+        if (parts[4] === "dismiss" && parts.length === 5 && method === "POST") {
+          if (!dismissFill(rec.jd)) throw new HttpError(409, "這份申請現在不能收起來");
+          return json(res, 200, { ok: true });
         }
         if (parts[4] === "submit" && parts.length === 5 && method === "POST") {
           // The only AUTOMATED submit: explicit button + two confirmations in the UI (the Live browser view
@@ -523,10 +555,12 @@ export function createApp(runner = new ClaudeRunner()) {
         const ping = setInterval(() => res.write(": ping\n\n"), 15_000);
         runner.on("board", send);
         runner.on("board-changed", send);
+        runner.on("note", send);
         req.on("close", () => {
           clearInterval(ping);
           runner.off("board", send);
           runner.off("board-changed", send);
+          runner.off("note", send);
         });
         return;
       }

@@ -428,6 +428,7 @@ export interface RunBoard {
 /** GET /api/events (SSE). */
 export type BoardEvent =
   | { type: "board"; board: RunBoard }
+  | { type: "fill-done"; jd: string; company: string; title: string; state: ApplyState; text: string }
   | { type: "board-changed"; runId: string; jds: string[]; changedLines: Record<string, string[]> };
 
 export type ApplyState =

@@ -1,11 +1,11 @@
 // The open application form as a list of questions on the web page: read them with their options, write one answer
 // back into the real form, remember it, and let the AI answer blank questions from what the candidate said before.
 // Works on the tab the fill run left open (CDP). It never submits: see scripts/form-page.js.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { FormField, FormFieldType, FormSuggestResult, FormView } from "../shared/form.js";
 import type { ApplyField, ApplyStatusFile } from "../shared/types.js";
-import { applyDir } from "./apply.js";
+import { APPLY_DIR, applyDir } from "./apply.js";
 import { readJson, readText, writeJson } from "./artifacts.js";
 import { DASHBOARD_DIR, REPO_ROOT } from "./config.js";
 import type { AppRec } from "./db.js";
@@ -44,6 +44,39 @@ const comboOptions = new Map<string, string[]>();
 /** One reader or writer per tab. */
 const turn = new Map<string, Promise<unknown>>();
 
+/** One tab at a time may be in front and be clicked. Several fills run at once, each in its own process: a tab pushed to the back
+ *  reacts late, its menu opens after the next click was aimed, and the click lands on an option nobody chose. Hence a file. */
+const FRONT = path.join(APPLY_DIR, "front.lock");
+const FRONT_STALE_MS = 30_000;
+export async function inFront<T>(fn: () => Promise<T>): Promise<T> {
+  mkdirSync(APPLY_DIR, { recursive: true });
+  const mine = `${process.pid}:${Math.random()}`;
+  for (const end = Date.now() + 90_000; ; ) {
+    try {
+      writeFileSync(FRONT, mine, { flag: "wx" });
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      try {
+        if (Date.now() - statSync(FRONT).mtimeMs > FRONT_STALE_MS) rmSync(FRONT, { force: true }); // its process died
+      } catch {
+        // just given back
+      }
+      if (Date.now() > end) throw new FormError(503, "投遞瀏覽器正忙著填別份表單,請再試一次");
+      await sleep(25 + Math.random() * 25);
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    try {
+      if (readFileSync(FRONT, "utf-8") === mine) rmSync(FRONT, { force: true });
+    } catch {
+      // gone
+    }
+  }
+}
+
 export class FormTab {
   constructor(private cdp: Cdp, private id: string) {}
 
@@ -60,31 +93,46 @@ export class FormTab {
     for (const type of ["keyDown", "keyUp"]) await this.cdp.sendT("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code }, 1500);
   }
 
+  private front = () => this.cdp.send("Page.bringToFront").catch(() => undefined);
+  private expanded = (key: string) => this.page<boolean>(`expanded(${JSON.stringify(key)})`);
+
   private async open(key: string): Promise<string[]> {
     const k = JSON.stringify(key);
-    const at = await this.page<Point | null>(`place(${k})`);
+    const at = await this.page<(Point & { covered: boolean }) | null>(`place(${k})`);
     if (!at) throw new FormError(409, "表單上找不到這一題,請重新讀取");
+    if (at.covered) throw new FormError(409, "別的選單蓋住了這一題,請重新讀取");
     await this.click(at);
-    for (let i = 0; i < 8; i++) {
+    // a slow page opens its menu late: leave only when it is open and stays empty, or after a good while
+    for (let i = 0; i < 25; i++) {
       await sleep(100);
       const o = await this.page<string[]>(`list(${k})`);
       if (o.length) return o;
+      if (i >= 8 && (await this.expanded(key))) return [];
     }
     return [];
   }
+  /** Closes the list and waits until it is closed: an open one would take the next click. */
   private async shut(key: string): Promise<void> {
-    if (await this.page<boolean>(`expanded(${JSON.stringify(key)})`)) await this.press("Escape", 27);
+    for (let i = 0; i < 20 && (await this.expanded(key)); i++) {
+      if (i % 5 === 0) await this.press("Escape", 27);
+      await sleep(50);
+    }
     await this.page(`blur(${JSON.stringify(key)})`);
   }
 
   async scan(): Promise<RawField[]> {
     const fields = await this.page<RawField[]>("scan()");
-    await this.cdp.send("Page.bringToFront").catch(() => undefined);
     for (const f of fields.filter((x) => x.type === "combobox").slice(0, 30)) {
       const cacheKey = `${this.id}|${f.key}`;
       if (!comboOptions.has(cacheKey)) {
-        comboOptions.set(cacheKey, await this.open(f.key));
-        await this.shut(f.key);
+        const options = await inFront(async () => {
+          await this.front();
+          const o = await this.open(f.key).catch((e) => (e instanceof FormError ? null : Promise.reject(e)));
+          await this.shut(f.key);
+          return o;
+        });
+        if (!options) continue; // covered: read again next time
+        comboOptions.set(cacheKey, options);
       }
       f.options = comboOptions.get(cacheKey)!;
     }
@@ -92,8 +140,9 @@ export class FormTab {
   }
 
   /** What a search list offers for this text. */
-  async look(key: string, text: string): Promise<string[]> {
-    await this.cdp.send("Page.bringToFront").catch(() => undefined);
+  look = (key: string, text: string): Promise<string[]> => inFront(() => this.lookNow(key, text));
+  private async lookNow(key: string, text: string): Promise<string[]> {
+    await this.front();
     await this.open(key);
     await this.cdp.send("Input.insertText", { text });
     let o: string[] = [];
@@ -106,9 +155,10 @@ export class FormTab {
   }
 
   /** Writes one answer and returns what the page then shows. */
-  async write(f: RawField, answer: string[], search = answer[0]): Promise<string[]> {
+  write = (f: RawField, answer: string[], search = answer[0]): Promise<string[]> => inFront(() => this.writeNow(f, answer, search));
+  private async writeNow(f: RawField, answer: string[], search: string): Promise<string[]> {
     const k = JSON.stringify(f.key);
-    await this.cdp.send("Page.bringToFront").catch(() => undefined);
+    await this.front();
     if (f.type === "file") throw new FormError(400, "檔案請在即時瀏覽器上傳");
     if (f.type === "combobox") {
       if (!answer[0]) throw new FormError(400, "請選一個選項");

@@ -22,6 +22,10 @@ export const PYTHON = process.env.CV_PYTHON ?? "python3";
 export const CLAUDE_BIN = process.env.CLAUDE_BIN ?? "claude";
 export const CLAUDE_TIMEOUT_MS = 15 * 60 * 1000;
 export const MAX_CONCURRENT_RUNS = Math.max(1, Number(process.env.MAX_CONCURRENT_RUNS ?? 3) || 3);
+/** Form fills have slots of their own: a fill never waits for a CV edit, and the other way round. */
+export const MAX_CONCURRENT_FILLS = Math.max(1, Number(process.env.MAX_CONCURRENT_FILLS ?? 5) || 5);
+/** 全部自動填 stops opening new forms while this many filled ones wait for the candidate: every form is an open tab. */
+export const MAX_OPEN_FORMS = Math.max(1, Number(process.env.MAX_OPEN_FORMS ?? 20) || 20);
 
 /**
  * applications.dir may be absolute (Linux or Windows style) or relative to the repo root.

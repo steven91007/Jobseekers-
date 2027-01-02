@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Todo, TodoList } from "../../shared/todo";
 import { api } from "../api";
+import { canNotify, jobHref } from "./Toasts";
 import { errText } from "./pipelineBits";
 
 /** Sent on window after an edit, so that the bell and the page agree. */
@@ -16,6 +17,7 @@ export function TodoBell() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const [ask, setAsk] = useState(() => canNotify() && Notification.permission === "default");
   const [undo, setUndo] = useState<Todo | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -111,7 +113,7 @@ export function TodoBell() {
             <div key={t.key} className="bell-item">
               <b>{t.text}</b>
               <span>{[t.company, t.title].filter((x, i, a) => x && a.indexOf(x) === i).join(" · ")}</span>
-              <span className="muted">{when(t.date)}{t.type === "interview" ? "" : " 來信"}</span>
+              <span className="muted">{t.date && when(t.date)}{t.type === "interview" ? "" : t.type === "fill" || t.type === "stuck" ? " 填表" : " 來信"}</span>
               <span className="bell-actions">
                 {t.link && (
                   <a className="btn btn-sm btn-primary" href={t.link} target="_blank" rel="noreferrer">
@@ -128,7 +130,17 @@ export function TodoBell() {
                     看信 ↗
                   </a>
                 )}
-                {t.jd && (
+                {t.jd && (t.type === "fill" || t.type === "stuck") && (
+                  <a className="btn btn-sm btn-primary" href={jobHref(t.jd)} aria-label={`${t.type === "stuck" ? "去處理" : t.blank ? "補答案" : "檢查並送出"} ${t.company}`} onClick={() => setOpen(false)}>
+                    {t.type === "stuck" ? "去處理" : t.blank ? "補答案" : "檢查並送出"}
+                  </a>
+                )}
+                {t.type === "stuck" && (
+                  <button className="btn-sm" disabled={busy !== ""} onClick={() => void act(t.key, () => api.dismissFill(t.jd!))}>
+                    知道了
+                  </button>
+                )}
+                {t.jd && t.type !== "fill" && t.type !== "stuck" && (
                   <a className="btn btn-sm" href={`#/app/${encodeURIComponent(t.jd)}`} onClick={() => setOpen(false)}>
                     {t.type === "form" ? "履歷和表單問答" : "履歷"}
                   </a>
@@ -141,6 +153,14 @@ export function TodoBell() {
               </span>
             </div>
           ))}
+          {ask && (
+            <div className="bell-item bell-undo">
+              <span className="muted">填表完成時,在這台電腦跳出通知?</span>
+              <button className="btn-sm" onClick={() => void Notification.requestPermission().then((p) => setAsk(p === "default"))}>
+                開啟通知
+              </button>
+            </div>
+          )}
           {undo && (
             <div className="bell-item bell-undo">
               <span className="muted">{undo.company} 已標記處理好</span>

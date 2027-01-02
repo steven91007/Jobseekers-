@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "cuawright": {
+      "source": {
+        "source": "github",
+        "repo": "microsoft/CUAWright"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "cuawright@cuawright": true
+  }
+}

@@ -25,7 +25,9 @@ mkdir -p "$PROFILE"
 HEADLESS=()
 [ "${APPLY_HEADLESS:-0}" = "1" ] && HEADLESS=(--headless=new --window-size=1280,900)
 DETACH=(nohup)
-command -v setsid >/dev/null && DETACH=(setsid nohup) # macOS has no setsid
+# a session of its own: a restart of the dashboard service ends its process group, and the filled forms must stay open
+if command -v setsid >/dev/null; then DETACH=(setsid nohup)
+elif command -v perl >/dev/null; then DETACH=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die' nohup); fi # macOS has no setsid
 # ${HEADLESS[@]+…}: bash 3.2 (macOS) calls an empty array "unbound" under set -u
 "${DETACH[@]}" "$CHROME" ${HEADLESS[@]+"${HEADLESS[@]}"} --remote-debugging-port="$PORT" --remote-debugging-address=127.0.0.1 \
   --user-data-dir="$PROFILE" --no-first-run --no-default-browser-check about:blank \
