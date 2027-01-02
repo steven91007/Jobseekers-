@@ -81,7 +81,8 @@ class Search(unittest.TestCase):
         self.assertEqual([j["title"] for j in r["jobs"]], ["ML Engineer Search", "ML Engineer Ads", "ML Engineer Voice"])
         self.assertEqual(r["jobs"][0]["_cities"], ["Berlin", "Munich"])
         self.assertEqual(r["dropped"], 2)
-        self.assertEqual(len(run(jobs, cap=1)["jobs"]), 1)
+        # one shared place; the UK has places of its own (2027-01-01)
+        self.assertEqual([j["country"] for j in run(jobs, cap=1)["jobs"]], ["德國", "英國"])
 
     def test_a_broken_board_is_reported_and_the_others_still_count(self):
         def get(url, body=None):
@@ -220,13 +221,25 @@ class PipelineOrder(unittest.TestCase):
                               ledger=ledger, sheet=sheet, failures=[], cost=0.0)
         found = {"jobs": run([ashby_job(1)])["jobs"], "errors": ["x: HTTP 404"], "boards": 1, "listed": 1}
         found["jobs"][0]["company"] = "Acme"
-        with mock.patch.dict(os.environ, {"PIPELINE_INDEED": "0", **env}), mock.patch.object(dp, "DATA", Path(tmp.name)), mock.patch.object(dp, "step_notion"), \
+        with mock.patch.dict(os.environ, {"PIPELINE_INDEED": "0", "PIPELINE_BIGCO": "0", **env}), mock.patch.object(dp, "DATA", Path(tmp.name)), mock.patch.object(dp, "step_notion"), \
                 mock.patch.object(dp, "all_ledgers", return_value=[]), mock.patch.object(dp.german_gate, "excluded_keys", return_value=set()), \
                 mock.patch.object(dp.freehire, "search", return_value={"jobs": [], "errors": []}), \
                 mock.patch.object(dp.careers, "search", return_value=found) as search:
             dp.step_search(ctx)
             known = (Path(tmp.name) / "runs" / "2026-12-25.known_urls.txt").read_text(encoding="utf-8")
         return search, [r["url"] for r in sent], step, ctx, known
+
+    def test_big_companies_reach_the_sheet_once_and_are_remembered(self):
+        big = {"company": "SAP", "title": "AI Engineer Cloud", "url": "https://sap.io/1", "city": "Dublin", "country": "愛爾蘭", "jd": JD,
+               "source": "freehire", "_big": "sap|ai engineer cloud"}
+        with mock.patch.object(dp.bigco, "search", return_value={"jobs": [big], "errors": ["A: HTTP 429"], "raw": 9}) as search, \
+                mock.patch.object(dp.bigco, "remember") as remember, mock.patch.object(dp.indeed, "tracked", return_value={"x"}):
+            _, urls, step, ctx, _ = self.search_step({"PIPELINE_CAREERS": "0", "PIPELINE_BIGCO": ""})
+        self.assertIn("https://sap.io/1", urls)
+        self.assertEqual(search.call_args.args[1], {"x"})
+        self.assertIn("zed.io/1", search.call_args.args[0])  # what today's other sources brought is known too
+        self.assertIn(big, remember.call_args.args[0])
+        self.assertEqual((step["bigco"]["raw"], ctx.failures[-1]["step"]), (9, "大公司來源"))
 
     def test_the_careers_page_wins_over_a_board_copy(self):
         _, urls, step, ctx, known = self.search_step({"PIPELINE_CAREERS": ""})  # on unless switched off

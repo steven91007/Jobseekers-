@@ -4,7 +4,8 @@ institutes, two research-community boards, and public posts on Bluesky and Masto
     python -m phd                 # posts of the last 7 days + everything still open → reports/phd_YYYY-MM-DD.xlsx / .md
     python -m phd --days 14 --only tum,delft
 
-No commercial job board, no model, no login. One request at a time per host; robots.txt is honoured; sites that answer with a
+No commercial job board, no login. A model is asked two things about the fitting posts: does a post in Germany need German
+(german.py), and how well does it fit the candidate, 1 to 10 (score.py). --no-model leaves both out. One request at a time per host; robots.txt is honoured; sites that answer with a
 bot check are listed as "請手動看" and are not worked around. data/phd/seen.json remembers when a post was first seen,
 so pages without a publication date still show what is new from the second run on.
 """
@@ -25,7 +26,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlun
 import requests
 from bs4 import BeautifulSoup
 
-from . import rules, social
+from . import german, rules, score, social
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "phd"
@@ -446,7 +447,7 @@ def judge(x, today):
         return "刊登超過半年且無截止日"
     level, words = rules.fit(x["title"], body or x["ctx"])
     return {"title": x["title"], "url": x["url"], "kind": "明確博士職缺" if kind == "phd" else "研究職,可攻讀博士", "posted": posted, "posted_src": src,
-            "deadline": deadline, "fit": level, "words": words, "german": rules.german(body), "read": bool(body)}
+            "deadline": deadline, "fit": level, "words": words, "german": rules.german(body), "level": "", "quote": "", "why": "", "score": None, "reasons": "", "body": body}
 
 
 def university(web, u, today):
@@ -538,6 +539,7 @@ def main(argv=None):
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--only", help="comma separated ids from universities.txt / sources.txt")
     ap.add_argument("--no-social", action="store_true", help="skip the Bluesky / Mastodon posts")
+    ap.add_argument("--no-model", action="store_true", help="no score, and the German requirement by keywords only")
     ap.add_argument("--out", type=Path, default=ROOT / "reports")
     a = ap.parse_args(argv)
     today, t0, web = dt.date.today(), time.time(), Web()
@@ -551,7 +553,10 @@ def main(argv=None):
     remember(posts, today)
     for p in posts:
         p["recent"] = recent(p, today, a.days)
-    posts.sort(key=lambda p: ("高中低".index(p["fit"]), not p["recent"], p["deadline"] or "9999"))
+    run = None if a.no_model else german.model(DATA)
+    read = run and german.check(posts, run, DATA / "german.json")
+    scored = run and score.check(posts, run, DATA / "score.json")
+    posts.sort(key=lambda p: (-(p["score"] or 0), "高中低".index(p["fit"]), not p["recent"], p["deadline"] or "9999"))
     from .report import write
     known = {key(p["url"]) for p in posts}
     leads = [p for p in leads if not {key(x) for x in p["links"]} & known]
@@ -560,5 +565,8 @@ def main(argv=None):
         print(f"{r['u']['id']:9}{len(r['posts']):4} 筆 / 候選 {r['candidates']:3} / 連結 {r['listed']:4}  {r['status']}  {r['dropped'] or ''}{' 讀取錯誤 ' + str(r['errors']) if r['errors'] else ''}")
     if talk:
         print(f"社群貼文線索 {len(leads)} 則  {talk_status}")
+    if read:
+        print(f"德語要求:新讀 {read[0]} 筆,沒讀到 {read[1]} 筆(先用關鍵字判斷)")
+        print(f"評分:新評 {scored[0]} 筆,沒評到 {scored[1]} 筆")
     print(f"{len(unis)} 個來源,{len(posts)} 筆開放中,{sum(p['recent'] for p in posts)} 筆近 {a.days} 天;{time.time() - t0:.0f} 秒\n" + "\n".join(map(str, files)))
     return 0

@@ -42,9 +42,10 @@ Metrics live in the context line (business) and the bullet body (technical).
 | Item | Rule |
 |---|---|
 | Headline (L2) | `**<JD TITLE>  \|  <AREA>  •  <AREA>**`, caps, strip "(m/w/d)" |
-| Contact (L3) | the one line in `cv/profile/contact_line.txt` (private, gitignored: `Germany \| phone \| email \| links`; no relocation note). **Job in Taiwan** → `contact_line_taiwan.txt` (same line, `Taiwan` first): record `--country Taiwan` and `assemble_cv.py` switches automatically (candidate's rule 2026-11-04); it also converts euro amounts to NT$ (`€7.6B` → `NT$275B`, rule 2026-11-08) — write a Summary for a Taiwan job in NT$ too |
+| Contact (L3) | the one line in `cv/profile/contact_line.txt` (private, gitignored: `Taiwan, relocating to Germany \| phone \| email \| links`; `assemble_cv.py` puts in the job's country: UK, Ireland, the Netherlands; any other "open to relocation". Nothing else about moving, visa or dates). **Job in Taiwan** → `contact_line_taiwan.txt` (same line, `Taiwan` first): record `--country Taiwan` and `assemble_cv.py` switches automatically (candidate's rule 2026-11-04); it also converts euro amounts to NT$ (`€7.6B` → `NT$275B`, rule 2026-11-08) — write a Summary for a Taiwan job in NT$ too |
 | Summary (L5) | `/multi-writer summary` (Opus + Codex → Opus judge → merge), last; opens `**<JD title> with 6 years of industry experience**`; built from the cards' context lines |
 | Scope line | `$LIB` scope line verbatim |
+| Paper | PhD and research posts only (told by the job title): `assemble_cv.py` adds the line of `cv/profile/publication_line.txt` under EDUCATION; keep it. Other jobs: never (candidate's rule 2027-01-02) |
 | Cards | 2 `$LIB` cards: title variant for the JD, 2–3 bullets each, lead variant closest to the JD's task wording |
 | Skills | 6 category rows (Languages & backend, AI — LLM & agents, AI — CV, MLOps, …) ordered for the JD; items only from that `$LIB` category |
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BoardEvent, ClaudeTarget, RunBoard, TargetLibrary } from "../shared/types";
 import { ApplicationsView } from "./components/ApplicationsView";
 import { JobsView } from "./components/JobsView";
@@ -6,14 +6,15 @@ import { ReportView } from "./components/ReportView";
 import { PipelineView } from "./components/PipelineView";
 import { CvView } from "./components/CvView";
 import { MockView } from "./components/MockView";
-import { TodoBell } from "./components/TodoBell";
+import { Toasts, browserNote, type FillDone } from "./components/Toasts";
+import { TODO_CHANGED, TodoBell, changed } from "./components/TodoBell";
 import { ClaudeDrawer, type DrawerState } from "./components/ClaudeDrawer";
 import { api } from "./api";
 
 type Route =
   | { name: "home" }
   | { name: "app"; jd: string }
-  | { name: "jobs" }
+  | { name: "jobs"; jd: string | null }
   | { name: "interest" }
   | { name: "report" }
   | { name: "mock"; jd: string | null; id: string | null };
@@ -23,10 +24,12 @@ function parseHash(): Route {
   if (mk) return { name: "mock", jd: mk[1] ? decodeURIComponent(mk[1]) : null, id: mk[2] ? decodeURIComponent(mk[2]) : null };
   if (/^#\/pipeline\/interest\/?$/.test(window.location.hash)) return { name: "interest" };
   if (/^#\/report\/?$/.test(window.location.hash)) return { name: "report" };
+  const job = /^#\/job\/([^/?#]+)/.exec(window.location.hash);
+  if (job) return { name: "jobs", jd: decodeURIComponent(job[1]) };
   const m = /^#\/app\/([^/?#]+)/.exec(window.location.hash);
   if (m) return { name: "app", jd: decodeURIComponent(m[1]) };
   // the plain address (and the old #/pipeline/daily, /submissions) opens the jobs; the CV list is #/apps
-  return /^#\/apps\/?$/.test(window.location.hash) ? { name: "home" } : { name: "jobs" };
+  return /^#\/apps\/?$/.test(window.location.hash) ? { name: "home" } : { name: "jobs", jd: null };
 }
 
 const NAV: { href: string; label: string; on: (r: Route) => boolean }[] = [
@@ -69,6 +72,9 @@ export function App() {
   /** Bumped when a run ends and the candidate reloads; CvView refetches. */
   const [reloadKey, setReloadKey] = useState(0);
   const [changedLines, setChangedLines] = useState<string[]>([]);
+  const [toasts, setToasts] = useState<FillDone[]>([]);
+  const closeToast = useCallback((jds: string[]) => setToasts((l) => (l.some((t) => jds.includes(t.jd)) ? l.filter((t) => !jds.includes(t.jd)) : l)), []);
+  const runs = useMemo(() => (board?.runs ?? []).map((r) => ({ jd: r.jd, mode: r.mode, key: `${r.id}:${r.status}:${r.position ?? ""}` })), [board]);
 
   useEffect(() => {
     const on = () => setRoute(parseHash());
@@ -86,7 +92,11 @@ export function App() {
     es.onmessage = (m) => {
       const ev = JSON.parse(m.data) as BoardEvent;
       if (ev.type === "board") setBoard(ev.board);
-      else {
+      else if (ev.type === "fill-done") {
+        setToasts((l) => [...l.filter((t) => t.jd !== ev.jd), ev]);
+        browserNote(ev);
+        changed(TODO_CHANGED);
+      } else {
         const r = routeRef.current;
         if (r.name === "app" && ev.jds.includes(r.jd)) {
           setChangedLines(ev.changedLines[r.jd] ?? []);
@@ -150,11 +160,12 @@ export function App() {
         ) : route.name === "report" ? (
           <ReportView />
         ) : route.name === "jobs" ? (
-          <JobsView onOpenRun={(j, runId) => setDrawer({ tab: "run", jd: j, target: null, runId })} />
+          <JobsView focus={route.jd} runs={runs} onOpenRun={(j, runId) => setDrawer({ tab: "run", jd: j, target: null, runId })} />
         ) : (
           <CvView key={route.jd} jd={route.jd} reloadKey={reloadKey} changedLines={changedLines} onAsk={ask} onOpenRun={(j, runId) => setDrawer({ tab: "run", jd: j, target: null, runId })} />
         )}
       </main>
+      <Toasts list={toasts} onClose={closeToast} />
       {drawer && (
         <ClaudeDrawer
           state={drawer}

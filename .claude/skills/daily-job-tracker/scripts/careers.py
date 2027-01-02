@@ -13,7 +13,7 @@ disabled.
 Same rules as the skill: DE / NL / IE / GB / AU / Abu Dhabi and Dubai, no Staff / Lead / Principal / Manager titles, jobs of the last N hours. A JD
 written in German that never mentions English is dropped here; every other language decision stays with german_gate.py.
 At most PIPELINE_CAREERS_MAX (25) jobs a day reach scoring: Germany first, at most 3 titles per company, newest first;
-Australia, Abu Dhabi and Dubai have 5 places each of their own (freehire.OWN_PLACES).
+the UK, Ireland, Australia, Abu Dhabi and Dubai have places of their own (freehire.OWN_PLACES).
 Jobs already tracked are removed before the cap, so what is over the cap today can still come tomorrow.
 
     python3 careers.py --discover                  # build / extend the company list
@@ -175,7 +175,7 @@ WORKDAY_LANE = threading.Lock()
 def request(url, body=None, timeout=TIMEOUT, retries=2):
     """GET (or POST a JSON body) → text. 429 / 5xx are retried (Retry-After honoured, ≤ 8 s). Workday counts requests
     across all its customers (8 boards at once: HTTP 429, 2026-12-25), so those go one at a time, WORKDAY_GAP apart, and
-    search() stops asking after the first refusal."""
+    search() stops asking after the first refusal (waiting 1 + 2 + 3 minutes and asking again did not help, 2027-01-01)."""
     if urllib.parse.urlsplit(url).netloc.endswith(".myworkdayjobs.com"):
         with WORKDAY_LANE:
             time.sleep(WORKDAY_GAP)

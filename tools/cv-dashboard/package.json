@@ -17,6 +17,9 @@
     "start:live": "PIPELINE_SHEET_LIVE=1 npm start",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "NODE_OPTIONS=--disable-warning=ExperimentalWarning vitest run",
+    "ui:stage": "vite build --outDir data/e2e/dist --emptyOutDir && CV_DASHBOARD_DIST=data/e2e/dist tsx e2e/stage.ts",
+    "ui:check": "tsx e2e/check.ts",
+    "ui:review": "bash e2e/review.sh",
     "smoke": "NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx scripts/smoke.ts"
   },
   "dependencies": {

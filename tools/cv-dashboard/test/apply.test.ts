@@ -1,7 +1,7 @@
 // Auto apply: the fill run (fake claude) and the separate Confirm & submit step. The submit path is
 // exercised only against a local fixture form served by this test, in a real Chromium on a temp
 // persistent profile and its own CDP port (never the real apply browser, never a real site).
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -163,7 +163,7 @@ describe("Auto apply: fill run", () => {
     await fill("Mapbox");
     i = await info("Mapbox");
     expect(i.status).toMatchObject({ state: "blocked_login", blocker: "sign-in page before the form" });
-    expect(i.help).toMatch(/sign in inside the apply browser/);
+    expect(i.help).toContain("請在電腦的投遞瀏覽器視窗");
     expect(i.screenshots.map((s: { name: string }) => s.name)).toEqual(["step-01.png"]);
 
     process.env.FAKE_APPLY_STATE = "none";
@@ -243,6 +243,14 @@ const fixture = http.createServer((req, res) => {
       <input type="file" id="cl" name="cl" style="display:none"></label>
       <label for="mot">Motivation</label><textarea id="mot" name="mot"></textarea>
       <button type="submit">Bewerbung abschicken</button></form>`);
+  }
+  if (req.url?.startsWith("/long")) {
+    // like Workday: a long review page whose layout shifts when a full-page screenshot is taken
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return void res.end(`<!doctype html><body style="margin:0"><div style="height:5000px">Review</div><div id="gap" style="height:0"></div>
+      <form method="post" action="/apply"><input name="first" value="long"><br><button type="submit" style="width:96px;height:40px">Submit</button></form><div style="height:3000px"></div>
+      ${req.url === "/long-covered" ? '<div style="position:fixed;inset:0;background:#0008">Cookies?</div>' : ""}
+      <script>addEventListener("resize", () => { document.getElementById("gap").style.height = "60px"; });</script></body>`);
   }
   if (req.url === "/login") {
     res.writeHead(200, { "set-cookie": "session=kept; Max-Age=86400; Path=/", "content-type": "text/html" });
@@ -376,6 +384,27 @@ describe.skipIf(!chromium)("Confirm & submit (local fixture form, real Chromium)
     expect((await post("Taktile/apply/submit", { confirm: "SUBMIT", url: `${fx}/job` })).status).toBe(409);
   }, 60_000);
 
+  it("a long page that moves during the screenshot is still clicked on the button; a covered button is not clicked and can be tried again", async () => {
+    const run = async (name: string) => {
+      const out = path.join(dataDir, `submit-${name}`);
+      mkdirSync(out, { recursive: true });
+      const page = await cdpPage(CDP_PORT, `${fx}/${name}`, GUARD_JS);
+      const file = path.join(out, "status.json");
+      writeFileSync(file, JSON.stringify({ state: "submitting", url: `${fx}/${name}`, cdpEndpoint: `http://127.0.0.1:${CDP_PORT}`, submitControl: { text: "Submit" } }));
+      const sent = posted.length;
+      await new Promise<void>((done) => execFile(process.execPath, [path.resolve(__dirname, "../scripts/apply-submit.mjs"), out], { env: { ...process.env, APPLY_SUBMIT_WAIT_MS: "4000" } }, () => done()));
+      page.close();
+      return { st: JSON.parse(readFileSync(file, "utf-8")), sent: posted.length - sent };
+    };
+    const long = await run("long");
+    expect(long.st).toMatchObject({ state: "submitted", guardAccepted: 1 });
+    expect(long.sent).toBe(1);
+    const covered = await run("long-covered");
+    expect(covered.st).toMatchObject({ state: "filled_awaiting_confirm", submitted: false });
+    expect(covered.st.submitError).toMatch(/^沒有送出/);
+    expect(covered.sent).toBe(0);
+  }, 40_000);
+
   it("Playwright MCP (as the fill run uses it): cover-letter PDF uploaded via click → file_upload, letter text pasted", async () => {
     const ws = path.join(dataDir, "mcp-ws");
     mkdirSync(ws, { recursive: true });
@@ -456,7 +485,7 @@ describe.skipIf(!chromium)("Confirm & submit (local fixture form, real Chromium)
     expect(await res.json()).toMatchObject({ state: "submit_failed", submitted: false });
     const i = await info("Taktile");
     expect(i.status.pageLost).toBe(true);
-    expect(i.help).toMatch(/filled form is gone/);
+    expect(i.help).toContain("填好的表單也不在了");
     expect(posted.length).toBe(n);
   }, 60_000);
 });

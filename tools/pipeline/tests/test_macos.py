@@ -74,6 +74,14 @@ class Pages(unittest.TestCase):
         with zipfile.ZipFile(self.docx, "w") as z:
             z.writestr("word/document.xml", XML)
             z.writestr("word/media/x.bin", b'"Bahnschrift"')
+        for name, value in (("SOFFICE", str(self.dir / "soffice")), ("PAGES_BROKEN", self.dir / "broken")):
+            patch = mock.patch.object(pp, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("PDF_ENGINE", None)
 
     def convert(self, runner):
         with mock.patch.object(pp, "app", return_value="/Applications/Pages.app"), \
@@ -103,6 +111,40 @@ class Pages(unittest.TestCase):
             self.convert(lambda cmd, **kw: SimpleNamespace(returncode=1, stderr="not allowed"))
         with mock.patch.object(pp, "app", return_value=None), self.assertRaisesRegex(RuntimeError, "App Store"):
             pp.convert(self.docx, self.pdf)
+
+    def test_libreoffice_steps_in_and_pages_is_left_alone_for_a_while(self):
+        (self.dir / "soffice").write_bytes(b"")
+        calls = []
+
+        def runner(cmd, **kw):
+            calls.append(cmd[0])
+            if cmd[0] == "osascript":
+                return SimpleNamespace(returncode=1, stderr="(-609)", stdout="")
+            Path(cmd[-1]).with_suffix(".pdf").write_bytes(b"%PDF lo")
+            return SimpleNamespace(returncode=0, stderr="", stdout="")
+        self.assertEqual(self.convert(runner), "LibreOffice")
+        self.assertEqual(self.pdf.read_bytes(), b"%PDF lo")
+        self.assertEqual(self.convert(runner), "LibreOffice")
+        self.assertEqual(calls, ["osascript", pp.SOFFICE, pp.SOFFICE])
+        os.utime(pp.PAGES_BROKEN, (1, 1))  # long ago: Pages gets another try
+        self.convert(runner)
+        self.assertEqual(calls[3:], ["osascript", pp.SOFFICE])
+
+    def test_a_failed_libreoffice_is_an_error(self):
+        (self.dir / "soffice").write_bytes(b"")
+        pp.PAGES_BROKEN.touch()
+        self.pdf.write_bytes(b"%PDF old")
+        with self.assertRaisesRegex(RuntimeError, "LibreOffice"):
+            self.convert(lambda cmd, **kw: SimpleNamespace(returncode=0, stderr="", stdout="no"))
+
+    def test_columns_get_a_little_wider_for_libreoffice(self):
+        out = pp.widen(f'<w:document {NS}><w:cols w:num="2" w:space="400"/><w:cols w:space="708"/></w:document>'.encode()).decode()
+        self.assertIn('w:space="280"', out)
+        self.assertIn('w:space="708"', out)
+        head = '<w:p><w:pPr><w:spacing w:before="200"/></w:pPr><w:r>%s<w:t>A</w:t></w:r></w:p>'
+        body = head % "" + head % '<w:br w:type="column"/>'
+        out = pp.widen(f"<w:document {NS}>{body}</w:document>".encode()).decode()
+        self.assertEqual((out.count('w:before="200"'), out.count('w:before="0"')), (1, 1))
 
     def test_an_installed_font_is_kept(self):
         (self.dir / "bahnschrift.ttf").write_bytes(b"")

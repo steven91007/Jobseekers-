@@ -14,6 +14,8 @@ top 50 (2026-11-09: 2 DE jobs combined, 28 per country). Aggregator redirect pag
 NL, IE, UK, newest first; the rest are counted, not scored. Australia (candidate, 2026-12-25) has 5 places of its own:
 as the last country it would never get one of the 25. Abu Dhabi and Dubai (candidate, 2027-01-01) have 5 each, and each
 is asked for on its own, or Dubai (twice as many jobs) would crowd Abu Dhabi out. By city only: the API joins a country and a city with OR.
+Ireland has 6 and the UK 10 since the candidate asked for more jobs there (2027-01-01): of 42 fitting UK jobs that day, most lost
+their place to Germany. Large employers are asked for by name in bigco.py.
 
 Since 2026-11-27 the API leaves `url` empty and offers only a redirect (/api/v1/go/…) that robots.txt closes to programs.
 direct_url() builds the posting's own link from `source` + `external_id`; where that is not possible the job's freehire
@@ -39,7 +41,7 @@ UA = "job-pipeline (personal use; freehire source)"
 COUNTRIES = {"de": "德國", "nl": "荷蘭", "ie": "愛爾蘭", "gb": "英國", "au": "澳洲", "ae": "阿聯酋"}
 CITIES = {"ae": [["Abu Dhabi", "Abu Dhabi Emirate", "Abu Dhabi City", "Masdar City"],  # only these two cities, one query each
                  ["Dubai", "Dubai Internet City", "Dubai Silicon Oasis", "Dubai International Financial Centre", "Business Bay"]]}
-OWN_PLACES = {"澳洲": 5, "Abu Dhabi": 5, "Dubai": 5}  # jobs a day and source, outside the shared cap
+OWN_PLACES = {"愛爾蘭": 6, "英國": 10, "澳洲": 5, "Abu Dhabi": 5, "Dubai": 5}  # jobs a day and source, outside the shared cap
 QUERIES = [  # uppercase OR, at most 5 alternatives per query (the API's limit)
     "title:AI engineer OR title:machine learning engineer OR title:ML engineer OR title:LLM engineer OR title:applied AI",
     "title:AI platform OR title:MLOps OR title:agent engineer OR title:GenAI OR title:computer vision engineer",

@@ -181,7 +181,7 @@ class Daily(Base):
         self.ctx = SimpleNamespace(day=DAY.isoformat(), force=False, dry_run=True, live_fetch=True, fixture_jobs=str(fixture), log=lambda m: None,
                                    ledger=SimpleNamespace(step=lambda n: step, save=lambda: None), sheet=sheet, failures=[], cost=0.0)
         jobs = self.search(stream([listing(1, company="Zed GmbH")], {1: JD}))["jobs"]
-        with mock.patch.dict(os.environ, {"PIPELINE_CAREERS": "0", "PIPELINE_FREEHIRE": "0", **env}), mock.patch.object(dp, "DATA", self.data), \
+        with mock.patch.dict(os.environ, {"PIPELINE_CAREERS": "0", "PIPELINE_FREEHIRE": "0", "PIPELINE_BIGCO": "0", **env}), mock.patch.object(dp, "DATA", self.data), \
                 mock.patch.object(dp, "step_notion"), mock.patch.object(dp, "all_ledgers", return_value=[]), \
                 mock.patch.object(dp.german_gate, "excluded_keys", return_value=set()), \
                 mock.patch.object(dp.indeed, "search", return_value={"jobs": jobs, **self.FOUND}) as search:

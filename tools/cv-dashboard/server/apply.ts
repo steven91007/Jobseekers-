@@ -10,6 +10,7 @@
 //  The Live browser view (server/live.ts) can also submit: the candidate answers the guard dialog there.
 // Browser: Playwright Chromium on a persistent profile (data/apply/profile), CDP 127.0.0.1:9223,
 // started by scripts/apply-browser.sh and left running between the two steps.
+import { portalOf } from "../shared/portal.js";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -45,15 +46,18 @@ export const FILL_STATES: ApplyState[] = ["filled_awaiting_confirm", "blocked_lo
 /** What to do at the desk for each blocker (shown in the Apply status panel). */
 export const BLOCKER_HELP: Record<string, string> = {
   blocked_login:
-    "The site needs you to sign in (or create an account). At the PC, sign in inside the apply browser window (it keeps the login in data/apply/profile), then press Auto apply again. Away from the PC you can do it in Live browser.",
+    "這個網站要先登入。請在電腦的投遞瀏覽器視窗(或這裡的「即時瀏覽器」)登入一次,它會記住,再按一次自動填表。",
   blocked_captcha:
-    "A CAPTCHA / bot check appeared before the form. At the PC, solve it in the apply browser window, then press Auto apply again (Live browser works from the phone). The assistant never solves CAPTCHAs.",
+    "出現真人驗證。請在投遞瀏覽器視窗(或「即時瀏覽器」)自己完成,再按一次自動填表。程式不會替你過驗證。",
   blocked_mfa:
-    "The site asked for a verification code / MFA. At the PC, complete it in the apply browser window (or in Live browser), then press Auto apply again.",
+    "網站要驗證碼。請在投遞瀏覽器視窗(或「即時瀏覽器」)自己輸入,再按一次自動填表。",
   job_closed: "職缺已經不在,沒有填表,也沒有送出。如果你打開網頁看到職缺還在,可以再按一次自動填表並選「還是要填」。",
-  failed: "The fill run did not finish. Open the run log in the Claude drawer, fix the URL if needed and press Auto apply again.",
-  page_lost: "The apply browser was closed, so the filled form is gone. Press Auto apply again to refill it.",
+  failed: "填表沒有跑完。請先打開職缺看連結還對不對,再按一次自動填表。",
+  page_lost: "投遞瀏覽器被關掉了,填好的表單也不在了。請再按一次自動填表。",
 };
+
+/** LinkedIn and Indeed: no sign-in for the fill browser, the company's own address instead. */
+export const portalHelp = (site: string) => `${site} 不讓自動填表的瀏覽器進去。請在你自己的 Chrome 打開職缺、按「應徵」,把公司申請頁的網址貼到「自動填表」裡。如果要在 ${site} 站內申請,請自己投,再把狀態改成「已送出」。`;
 
 /** Playwright MCP tools the fill run may not use: run_code_unsafe executes arbitrary code in the MCP's
  *  Node process (RCE-equivalent: files, network, dialog auto-accept), evaluate runs page JS that could
@@ -179,7 +183,7 @@ export function screenshotPath(jd: string, name = "review.png"): string | null {
   return existsSync(f) ? f : null;
 }
 
-function readFields(out: string): ApplyField[] | null {
+export function readFields(out: string): ApplyField[] | null {
   const raw = readJson<unknown>(path.join(out, "fields.json"));
   const arr = Array.isArray(raw) ? raw : raw && typeof raw === "object" && Array.isArray((raw as { fields?: unknown }).fields) ? (raw as { fields: unknown[] }).fields : null;
   if (!arr) return null;
@@ -211,7 +215,7 @@ export function applyInfo(rec: AppRec, dir: string): ApplyInfo {
     coverLetter: coverInfo(rec, status),
     pluginRoot: pluginRoot(),
     status,
-    help: helpKey ? BLOCKER_HELP[helpKey] ?? null : null,
+    help: status?.state === "blocked_login" && portalOf(status.url) ? portalHelp(portalOf(status.url)!) : helpKey ? BLOCKER_HELP[helpKey] ?? null : null,
     canSubmit: status?.state === "filled_awaiting_confirm" && !submitting.has(rec.jd),
     submitting: submitting.has(rec.jd),
     fields: readFields(out),
@@ -354,6 +358,7 @@ ${MEMORY_RULES}
 - Advance only with clearly non-final Next / Continue / Review / Save buttons. After filling each step and before advancing, take a full-page screenshot named step-01.png, step-02.png, ... (one per step; a single-page form has just step-01.png).
 
 BLOCKERS — do not bypass
+- LinkedIn and Indeed pages are never an application form here: if the Apply link leads to one of them, stop, state "blocked_login", "url" = that address. Never sign in there.
 - Login / sign-in / account creation required → stop, screenshot step-NN.png, state "blocked_login".
 - CAPTCHA, Cloudflare/Turnstile challenge or bot check that stops you before or inside the form → stop, screenshot, state "blocked_captcha". Never solve or click it. (A Turnstile widget that only runs when the form is submitted is NOT a blocker: note it in status.json "notes".)
 - Verification code / MFA → stop, screenshot, state "blocked_mfa".
@@ -441,20 +446,27 @@ export function writeStatus(file: string, st: ApplyStatusFile): void {
   renameSync(`${file}.tmp`, file);
 }
 
+export interface Tab {
+  id: string;
+  type: string;
+  url: string;
+}
+const pageOf = (u: string) => {
+  try {
+    const x = new URL(u);
+    return x.origin + x.pathname.replace(/\/$/, "");
+  } catch {
+    return u;
+  }
+};
+export const sameTab = (t: Tab, url: string, known?: string | null) => t.type === "page" && (t.id === known || pageOf(t.url) === pageOf(url));
+
 /** The tab that holds the filled form, so the submit step reattaches to exactly that page. */
 async function findTab(url: string, known?: string | null): Promise<string | null> {
   try {
     const res = await fetch(`${CDP_ENDPOINT}/json/list`, { signal: AbortSignal.timeout(3000) });
-    const tabs = (await res.json()) as { id: string; type: string; url: string }[];
-    const norm = (u: string) => {
-      try {
-        const x = new URL(u);
-        return x.origin + x.pathname.replace(/\/$/, "");
-      } catch {
-        return u;
-      }
-    };
-    return tabs.find((t) => t.type === "page" && t.id === known)?.id ?? tabs.find((t) => t.type === "page" && norm(t.url) === norm(url))?.id ?? null;
+    const tabs = (await res.json()) as Tab[];
+    return tabs.find((t) => t.type === "page" && t.id === known)?.id ?? tabs.find((t) => sameTab(t, url))?.id ?? null;
   } catch {
     return null;
   }
@@ -462,7 +474,7 @@ async function findTab(url: string, known?: string | null): Promise<string | nul
 
 /** After the fill run: normalise status.json (a run that wrote none, or a wrong state, is "failed";
  *  "submitted" is never accepted from the fill run) and record the CDP endpoint + tab for submit. */
-export async function finishApply(rec: AppRec, plan: ApplyPlan, run: ClaudeRun): Promise<void> {
+export async function finishApply(rec: AppRec, plan: ApplyPlan, run: ClaudeRun): Promise<ApplyStatusFile> {
   const file = path.join(plan.outDir, "status.json");
   const raw = readJson<Partial<ApplyStatusFile>>(file);
   const st: ApplyStatusFile = {
@@ -491,6 +503,7 @@ export async function finishApply(rec: AppRec, plan: ApplyPlan, run: ClaudeRun):
   st.runId = run.id;
   writeStatus(file, st);
   if (st.state === "job_closed") await reportClosed(rec, plan.url, st.blocker || "網頁顯示職缺已關閉");
+  return st;
 }
 
 /** The posting is gone: no form, and the Sheet row (still 準備中) → 職缺已關閉. Returns what the page shows. */
@@ -635,9 +648,10 @@ function runPush(rowsFile: string): Promise<{ ok: boolean; updated: number | nul
       clearTimeout(timer);
       // --set-status: the existing row (same URL or company+title) gets the new 狀態; a missing one is appended
       const m = out.match(/updated=(\d+) added=(\d+) skipped\(duplicate\)=(\d+)/);
+      const rows = Number(out.match(/submissions_updated=(\d+)/)?.[1] ?? 0); // the row of 投遞表單
       resolve({
-        ok: code === 0 && !!m && Number(m[1]) + Number(m[2]) > 0,
-        updated: m ? Number(m[1]) : null,
+        ok: code === 0 && !!m && Number(m[1]) + Number(m[2]) + rows > 0,
+        updated: m ? Number(m[1]) + rows : null,
         added: m ? Number(m[2]) : null,
         skipped: m ? Number(m[3]) : null,
         output: out.trim().slice(-500),

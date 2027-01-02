@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { FormMailList, SubmissionRow } from "../shared/pipeline.js";
+import type { Fill } from "../shared/fills.js";
 import { todos, type TodoList } from "../shared/todo.js";
 import { PYTHON, REPO_ROOT } from "./config.js";
 import { NOT_LIVE_MESSAGE, PipelineError, list } from "./pipeline.js";
@@ -22,10 +23,10 @@ export function formMail(): FormMailList {
 }
 
 /** The bell. Without the Sheet the kept statuses are used: a mail is still shown. */
-export async function todoList(): Promise<TodoList> {
+export async function todoList(fills: Fill[]): Promise<TodoList> {
   const mails = formMail(); // its 00:30 run also writes statuses, which the kept list does not know
   const subs = await list("submissions", true, Date.parse(mails.checked ?? "") || 0).then((l) => l.rows as SubmissionRow[], () => []);
-  return todos(mails, subs, new Date().toLocaleString("sv-SE").replace(" ", "T").slice(0, 16));
+  return todos(mails, subs, new Date().toLocaleString("sv-SE").replace(" ", "T").slice(0, 16), fills);
 }
 
 function run(args: string[]): Promise<FormMailList> {

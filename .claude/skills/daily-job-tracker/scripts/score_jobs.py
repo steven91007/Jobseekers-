@@ -1,4 +1,4 @@
-"""Score + classify job postings against the candidate's real experience with one `codex exec` call per batch.
+"""Score + classify job postings against the candidate's real experience with one model call per batch (run_model).
 
 Input rows: [{company, title, url, jd?, jd_source?}] — the ORIGINAL page is always tried first (plain HTTP, JSON-LD
 JobPosting preferred); `jd` (a search summary) is only the fallback for a page that blocks robots or needs login,
@@ -20,7 +20,7 @@ Before any model reads a JD (2026-11-09, borrowed from ai-job-search):
 Score vs action (2026-11-20, from career-ops): `score`/`band` stay the 1–10 fit (blockers still cap it so sorting sinks
 them); `fit_score` is the fit before caps, `blockers` lists the hard stops (german / eligibility / level), and `action`
 (apply · consider · research_first · skip) is decided separately: a blocker → skip, a doubt (suspicious legitimacy,
-UK sponsorship unverified, German unclear) → research_first. `must_haves` carries importance + evidence per JD need
+right to work asked for, German unclear) → research_first. `must_haves` carries importance + evidence per JD need
 (a "proven" row needs a card code; a missing critical must-have caps the fit at 7), `confidence` says how far to trust
 the number (summary-only JD or ≥3 unknown must-haves = low), `legitimacy` is high / caution / suspicious.
 
@@ -29,7 +29,8 @@ must-haves, not keyword count: 8–10 apply · 5–7 maybe · ≤4 skip. Cached 
 
     python3 score_jobs.py rows.json [--out scored.json] [--batch 5] [--dry-run] [--no-cache] [--keep-german]
 
-Env: CODEX_BIN (default `codex`), PIPELINE_DATA (default <repo>/data/pipeline), SCORE_MODEL (codex -m, optional).
+Env: CODEX_BIN (default `codex`), PIPELINE_DATA (default <repo>/data/pipeline), SCORE_MODEL (codex -m, optional),
+SCORE_ENGINE (opus | codex: who reads and scores; the other one steps in when the quota is used up), CLAUDE_BIN.
 """
 import argparse
 import datetime as dt
@@ -41,6 +42,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -65,6 +67,7 @@ EVIDENCE = ["proven", "partly", "missing", "unknown"]
 ACTIONS = ["apply", "consider", "research_first", "skip"]
 JD_LIMIT = 20000  # page text with site chrome: the language line can sit past 8 000 characters
 STALE_DAYS = 30
+BONUS = 1  # points for a UK or Australian posting that offers visa sponsorship (candidate's rule, 2027-01-02)
 # A closed posting usually says so near the top; looked for in the first EXPIRED_SPAN characters of the visible page.
 EXPIRED_SPAN = 2500
 EXPIRED_RE = re.compile(
@@ -80,8 +83,8 @@ EXPIRED_RE = re.compile(
 CANDIDATE_FACTS = """\
 - 6 years of industry experience (Jan 2021 – present; CONF-i2). Current employer: Delta Electronics (Taiwan); earlier Mirle Automation.
 - English C1 (confirmed). German: not confirmed (treat a German-language requirement as NOT met).
-- Moves to Germany on 2027-01-01 (CONF-i4). Visa: no sponsorship needed for Germany, the Netherlands, Ireland; the United Kingdom and Australia require sponsorship (CONF-i3, CONF-av1).
-- Australia is in scope (candidate, 2026-12-25). A JD there that says nothing about sponsorship is evidence "unknown", not a blocker (eligibility_gate.py flags it).
+- Lives in Taiwan, is relocating to Germany, can start on 2027-03-01 (CONF-ba1). Visa: no sponsorship needed for Germany, the Netherlands, Ireland; the United Kingdom and Australia require sponsorship (CONF-i3, CONF-av1), which the employer can give: a JD there that says nothing about it is a normal JD.
+- Australia is in scope (candidate, 2026-12-25).
 - Abu Dhabi and Dubai (United Arab Emirates) are in scope (candidate, 2027-01-01); the rest of the Emirates is not. The candidate holds no work visa there; employers normally arrange it, so a JD that says nothing about visas is evidence "unknown", not a blocker.
 - Arabic: not in the profile (treat a required Arabic as NOT met).
 - Lives and works in Taiwan until the move. A job located in Taiwan is in scope (candidate's rule, 2026-11-07) and needs no visa or sponsorship.
@@ -102,9 +105,10 @@ For each job:
    - 8: core duty matches; at most one minor must-have only partly covered.
    - 5–7: some core must-haves proven, others missing or only adjacent (maybe apply).
    - 3–4: core duty is outside the profile (different stack/domain) or several hard must-haves missing.
-   - 1–2: unrelated role, or a hard blocker (sponsorship needed in a country that requires it
-     when the JD says none is offered, location outside DE/NL/IE/UK/AU/Abu Dhabi/Dubai/Taiwan without remote-from-there).
+   - 1–2: unrelated role, or a hard blocker (location outside DE/NL/IE/UK/AU/Abu Dhabi/Dubai/Taiwan without remote-from-there).
    A critical must-have that is "missing" caps the score at 7. Keyword overlap alone never raises the score. German is judged separately before scoring: do not score it.
+   Visa (UK, Australia): judge the fit as if the candidate could work there. Never list sponsorship, visa or right to work in
+   must_haves, never lower the score for it, and do not mention it in reasons. The code reads what the JD says about it.
    Minimum years > 6 or a title level of Staff/Lead/Principal/Head/Director/VP/Manager → level_excluded=true, score ≤ 4.
 4. type — the job's main work: "AI agent" (LLM agents, agentic workflows, RAG, tool calling, GenAI apps),
    "ML learning" (model training, computer vision, ML research/engineering, MLOps for models),
@@ -387,6 +391,15 @@ def libdb(*args):
     return p.stdout.strip()
 
 
+def degrees(path=None):
+    """The candidate's degrees, from the private profile (never written in this public code). None found → nothing is claimed."""
+    try:
+        lines = Path(path or REPO / "cv" / "profile" / "candidate_profile.md").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [re.sub(r"<!--.*?-->", "", ln).strip() for ln in lines if re.match(r"- Education:", ln)]
+
+
 def build_profile():
     cards = libdb("cards")
     codes = [ln.split(" · ", 1)[0].strip() for ln in cards.splitlines() if " · " in ln]
@@ -395,7 +408,7 @@ def build_profile():
     seed = REPO / "cv" / "profile" / "library_seed.json"
     facts = json.loads(seed.read_text(encoding="utf-8")).get("facts", []) if seed.exists() else []
     return "\n\n".join([
-        "## Confirmed facts\n" + CANDIDATE_FACTS + "\n" + "\n".join("- " + f for f in facts),
+        "## Confirmed facts\n" + "\n".join([CANDIDATE_FACTS, *degrees(), *("- " + f for f in facts)]),
         "## Project cards (summary)\n" + cards,
         "## Project cards with bullets\n" + detail,
         "## Skills rows\n" + skills,
@@ -429,6 +442,39 @@ def run_codex(prompt, timeout=900, schema=None):
     if not m:
         raise RuntimeError("codex returned no JSON: " + text[:200])
     return json.loads(m.group(0))
+
+
+def run_opus(prompt, timeout=900, schema=None):
+    """The same question to Claude Opus: one headless `claude -p` without tools, MCP servers, settings or a saved session."""
+    with tempfile.TemporaryDirectory() as tmp:
+        cmd = [os.environ.get("CLAUDE_BIN", "claude"), "-p", "--model", "opus", "--output-format", "json",
+               "--json-schema", json.dumps(schema or SCHEMA), "--tools", "", "--strict-mcp-config", "--setting-sources", "",
+               "--no-session-persistence", "--system-prompt", "You judge job postings and answer only with the JSON asked for."]
+        p = proc.run(cmd, timeout, label=f"opus_score-{threading.get_ident()}", input=prompt, cwd=tmp, env=proc.claude_env())
+    try:
+        res = json.loads(p.stdout)
+    except ValueError:
+        res = {"is_error": True, "result": p.stderr or p.stdout}
+    got = res.get("structured_output")
+    if p.returncode or res.get("is_error") or not isinstance(got, dict):
+        raise RuntimeError(f"claude -p failed ({p.returncode}): {str(res.get('result')).strip()[-400:]}")
+    return got
+
+
+QUOTA = re.compile(r"(?:usage|session|weekly|hourly|5-hour|opus)[\w -]{0,20} limit|hit your [\w -]{0,20}limit|limit reached", re.I)
+
+
+def run_model(prompt, timeout=900, schema=None):
+    """SCORE_ENGINE (opus | codex, default codex) answers; when its quota is used up, the other one does. The answer says who
+    it was ("by"). Both used up → an error that says "usage limit"."""
+    first = "opus" if os.environ.get("SCORE_ENGINE") == "opus" else "codex"
+    for name in (first, "codex" if first == "opus" else "opus"):
+        try:
+            return {**(run_opus if name == "opus" else run_codex)(prompt, timeout=timeout, schema=schema), "by": name}
+        except RuntimeError as e:
+            if not QUOTA.search(str(e)):
+                raise
+    raise RuntimeError("usage limit: Opus 和 Codex 的額度都用完了")
 
 
 def fake_score(job):
@@ -540,6 +586,8 @@ def finish(job, res, source, gate=None):
     if elig["verdict"] == "fail":
         score = min(score, 3)
         blockers.append("eligibility")
+    elif elig["verdict"] == "pass" and not blockers and not eligibility_gate.is_ae(job.get("country") or loc.get("country")):
+        score = min(10, score + BONUS)
     # the German flags below stay last; these go in before them
     for flag in (eligibility_gate.reason(elig), jd_guard.reason(job.get("_guard")), stale_reason(job.get("_posted"))):
         if flag:
@@ -559,7 +607,7 @@ def finish(job, res, source, gate=None):
             "title": job.get("title") or res.get("title", ""),
             "type": res.get("type") if res.get("type") in TYPES else "automation",
             "score": score, "band": band(score), "reasons": reasons,
-            "fit_score": fit_score, "action": decide(fit_score, score, blockers, legit, elig, gate), "blockers": blockers,
+            "fit_score": fit_score, "action": decide(max(fit_score, score) if elig["verdict"] == "pass" else fit_score, score, blockers, legit, elig, gate), "blockers": blockers,
             "must_haves": must_haves, "confidence": confidence(job, must_haves), "legitimacy": legit,
             "location": {"city": loc.get("city") or job.get("city", ""), "country": loc.get("country") or job.get("country", ""),
                          "mode": mode},
@@ -653,7 +701,7 @@ def score_jobs(rows, dry_run=False, batch_size=5, use_cache=True, cache_path=Non
     gates = german_gate.check(
         [{"key": url_key(j["url"]), "url": j["url"], "text": j["_gate_text"], "source": j["jd_source"],
           "company": j.get("company", ""), "title": j.get("title", "")} for _, j in todo],
-        runner=run_codex, dry_run=dry_run, cache_path=german_cache, batch_size=batch_size, log=log)
+        runner=run_model, dry_run=dry_run, cache_path=german_cache, batch_size=batch_size, log=log)
     if exclude_german:
         kept = []
         for i, job in todo:
@@ -673,12 +721,12 @@ def score_jobs(rows, dry_run=False, batch_size=5, use_cache=True, cache_path=Non
         else:
             profile = profile or build_profile()
             try:
-                got = run_codex(prompt_for([j for _, j in chunk], profile))
+                got = run_model(prompt_for([j for _, j in chunk], profile))
                 out = {str(x.get("id")): x for x in got.get("jobs", [])}
             except Exception as e:  # one failed batch never stops the run
                 log(f"score batch failed: {e}")
-                out = {}
-            source = "codex"
+                got, out = {}, {}
+            source = got.get("by", "codex")
         for i, job in chunk:
             res = out.get(str(i))
             if not res:
@@ -702,6 +750,7 @@ def main():
     ap.add_argument("--keep-german", action="store_true", help="score a job that requires German instead of excluding it")
     ap.add_argument("--print-prompt", action="store_true", help="print the prompt for the first batch and exit")
     a = ap.parse_args()
+    os.environ.setdefault("SCORE_ENGINE", "codex" if os.environ.get("CODEX_BIN") else "opus")
     rows = json.loads(Path(a.rows).read_text(encoding="utf-8"))
     if a.print_prompt:
         print(prompt_for([{**r, "_id": str(i)} for i, r in enumerate(rows[:a.batch])], build_profile()))

@@ -83,6 +83,11 @@ describe("mergeJobs", () => {
   });
 });
 
+it("a PhD post shows its own score, also when 興趣職缺 scored it as a job", () => {
+  const rows = mergeJobs([], [], [lead({ url: "https://u.example/1", score: 4 })], [phd({ score: "8" }), phd({ url: "https://u.example/2", score: "6" }), phd({ url: "https://u.example/3", score: "" })]);
+  expect(rows.map((j) => j.score)).toEqual([8, 6, null]);
+});
+
 describe("phd_rows.py", () => {
   it("reads the newest report of each folder, the newer one wins", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "phd-"));

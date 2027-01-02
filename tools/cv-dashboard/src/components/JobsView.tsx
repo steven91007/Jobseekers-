@@ -3,12 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { STATUS, countryZh, mergeJobs, urlKey, type Job, type Region, type Stage } from "../../shared/jobs";
 import { STATUSES, type Decision, type PhdRow } from "../../shared/pipeline";
+import { fillGroup, type Fill } from "../../shared/fills";
 import type { TrackedApp } from "../../shared/report";
 import { api } from "../api";
+import { ApplyButton } from "./ApplyBits";
+import { ApplyDesk } from "./ApplyDesk";
+import { BulkBar, FillBadge, FillBar, FillPanel, confirmText, useFills } from "./FillPanel";
 import { FormMailPanel } from "./FormMailPanel";
 import { HistoryPanel } from "./HistoryPanel";
-import { LetterButton, MakeCvButton, useMakeJobs } from "./MakeButtons";
-import { LinkOrText, NoteEdit, ReferralList, SubmissionApply, Updating, errText, referralTone, sheetLink, statusTone, typeTone, useList } from "./pipelineBits";
+import { MakeCvButton, useMakeJobs } from "./MakeButtons";
+import { LinkOrText, NoteEdit, ReferralList, Updating, errText, referralTone, sheetLink, statusTone, typeTone, useList } from "./pipelineBits";
 import { STATUS_CHANGED, TODO_CHANGED, changed } from "./TodoBell";
 import { Badge, Modal, scoreColor } from "./ui";
 
@@ -48,8 +52,10 @@ interface Filter {
   sort: SortKey;
   /** Also the PhD posts that ask for German (left out like the daily run does). */
   german: boolean;
+  /** Only the PhD posts that say German is not needed. */
+  noGerman: boolean;
 }
-const START: Filter = { region: "overseas", stage: "all", country: "", q: "", sort: "new", german: false };
+const START: Filter = { region: "overseas", stage: "all", country: "", q: "", sort: "new", german: false, noGerman: false };
 const FILTER_KEY = "cvd-jobs-filter";
 const PAGE = 40;
 const UNKNOWN = "國家未註明";
@@ -71,7 +77,16 @@ function savedFilter(): Filter {
 
 const TONE: Partial<Record<Stage, string>> = { new: "badge-info", prep: "badge-warn", sent: "badge-info" };
 const toneOf = (j: Job) => TONE[j.stage] ?? (j.sub ? statusTone(j.sub.status) : "badge-neutral");
-const OPEN_LABEL: Record<Stage, string> = { new: "前往投遞", prep: "前往投遞", sent: "查看進度", active: "查看進度", closed: "查看紀錄" };
+const OPEN_LABEL: Record<Stage, string> = { new: "詳細", prep: "詳細", sent: "查看進度", active: "查看進度", closed: "查看紀錄" };
+
+/** German for a PhD post, as the candidate has to read it: label and tone. */
+function germanOf(p: PhdRow): { label: string; tone: string } {
+  if (p.german === "未要求德語") return { label: "不需德語", tone: "badge-ok" };
+  if (p.german === "德語加分") return { label: "德語加分,非必要", tone: "badge-ok" };
+  if (p.german === "要求德語") return { label: `需要德語${p.level ? ` ${p.level}` : ""}`, tone: "badge-bad" };
+  if (p.german === "德文公告,沒寫明") return { label: "德文公告,沒寫要不要德語", tone: "badge-warn" };
+  return { label: "德語待確認", tone: "badge-warn" };
+}
 
 /** Deadline and language of a PhD post: what can rule it out, as labels. */
 function PhdLimits({ p }: { p: PhdRow }) {
@@ -79,7 +94,7 @@ function PhdLimits({ p }: { p: PhdRow }) {
   return (
     <span className="phd-limits">
       {days === null ? <Badge>截止日未標示</Badge> : <Badge tone={days <= 7 ? "badge-bad" : days <= 21 ? "badge-warn" : "badge-neutral"}>{days === 0 ? "今天截止" : days <= 21 ? `剩 ${days} 天` : `截止 ${p.deadline}`}</Badge>}
-      <Badge tone={p.german === "未要求德語" ? "badge-ok" : p.german === "要求德語" ? "badge-bad" : "badge-warn"}>{p.german === "未要求德語" ? "不需德語" : p.german === "要求德語" ? "需要德語" : "德語待確認"}</Badge>
+      <Badge tone={germanOf(p).tone}>{germanOf(p).label}</Badge>
     </span>
   );
 }
@@ -120,7 +135,7 @@ function PhdAdd({ p, onAdded }: { p: PhdRow; onAdded: () => void }) {
           }
         >
           <p>會加到「興趣職缺」。下一次每日流程(午夜)會讀職缺、評分,並做履歷和求職信,會用到 Claude 額度。</p>
-          {p.german !== "未要求德語" && <p className="badge-warn make-note">德語:{p.german}。確定需要德語的職缺會被略過。</p>}
+          {germanOf(p).tone !== "badge-ok" && <p className="badge-warn make-note">{germanOf(p).label}。確定需要德語的職缺會被略過。</p>}
           {err && <div className="error">{err}</div>}
         </Modal>
       )}
@@ -178,10 +193,20 @@ interface ItemProps {
   history?: TrackedApp;
   onHistory: () => void;
   onOpenRun?: (jd: string, runId: string) => void;
+  open: boolean;
+  onToggle: () => void;
+  fill?: Fill;
+  runsKey: string;
+  onFilled: () => void;
+  /** Choosing several to fill: whether this one is taken; null = it cannot be. */
+  picking: boolean;
+  pick?: { on: boolean; full: boolean; set: (on: boolean) => void } | null;
 }
 
-function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onStatus, history, onHistory, onOpenRun }: ItemProps) {
-  const [open, setOpen] = useState(false);
+/** An application whose form can be filled now. */
+const fillable = (j: Job, f?: Fill) => !!j.sub?.jd && j.stage === "prep" && (!f || ["failed", "lost", "submit_failed", "blocked_login", "blocked_captcha", "blocked_mfa"].includes(f.state));
+
+function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onStatus, history, onHistory, onOpenRun, open, onToggle, fill, runsKey, onFilled, pick, picking }: ItemProps) {
   const { sub, daily, interest, phd } = j;
   const lead = daily ?? interest;
   const ats = atsOf(j);
@@ -190,6 +215,8 @@ function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onStatu
   const refs = sub?.referrals?.length ?? 0;
   const type = sub?.type || lead?.type || "";
   const jd = sub?.jd;
+  const ready = fill?.state === "filled_awaiting_confirm" && j.stage === "prep";
+  const openLabel = open ? "收起" : ready ? confirmText(fill!) : OPEN_LABEL[j.stage];
   const decided = daily?.decision === "是" || daily?.decision === "否";
   const choice = daily && (
     <span className="job-choice">
@@ -208,9 +235,14 @@ function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onStatu
     </span>
   );
   return (
-    <article className={`sub-item stage-${j.stage}${open ? " open" : ""}`}>
+    <article className={`sub-item stage-${j.stage}${open ? " open" : ""}`} data-jd={jd || undefined}>
       <div className="sub-row">
-        <button className="sub-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        {pick && (
+          <label className="sub-pick">
+            <input type="checkbox" checked={pick.on} disabled={!pick.on && pick.full} onChange={(e) => pick.set(e.target.checked)} aria-label={`選 ${j.company} ${j.title} 填表`} />
+          </label>
+        )}
+        <button className="sub-toggle" onClick={onToggle} aria-expanded={open}>
           {j.score !== null ? (
             <span className="sub-ats" title="職缺評分(滿分 10)">
               <b style={{ color: scoreColor(j.score * 10) }}>{j.score}</b>
@@ -238,6 +270,7 @@ function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onStatu
           </span>
           <span className="sub-state">
             {(!j.sub || j.status === "不投") && <Badge tone={toneOf(j)}>{j.status}</Badge>}
+            {fill && (j.stage === "prep" || fillGroup(fill.state) === "working") && <FillBadge f={fill} />}
             {sub?.referral_status ? (
               <Badge tone={referralTone(sub.referral_status)}>內推 {sub.referral_status}</Badge>
             ) : (
@@ -255,13 +288,11 @@ function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onStatu
               職缺 ↗
             </a>
           )}
-          {jd && !sub.cover_letter_url && !sub.cover_letter && j.stage === "prep" && (
-            <LetterButton quiet jd={jd} company={j.company} onStarted={(runId) => onOpenRun?.(jd, runId)} />
-          )}
+          {jd && !open && !picking && fillable(j, fill) && <ApplyButton lazy jd={jd} company={j.company} onStarted={onFilled} onRefused={onFilled} />}
           {jd && (
-            <a className="btn btn-sm btn-primary" href={`#/app/${encodeURIComponent(jd)}`} title="看履歷細節、填表結果和送出">
-              {OPEN_LABEL[j.stage]}
-            </a>
+            <button className={`btn-sm${!open && ready ? " btn-primary" : ""}`} onClick={onToggle} aria-expanded={open} aria-label={`${openLabel} ${j.company} ${j.title}`} title="填表、送出、聯絡用人主管都在這裡">
+              {openLabel}
+            </button>
           )}
           {!sub && daily && !decided && j.stage === "new" && choice}
           {!sub && lead && j.stage === "new" && (decided || !daily) && (
@@ -273,7 +304,8 @@ function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onStatu
       {save?.error && <div className="error job-err">{save.error}</div>}
       {open && (
         <div className="sub-detail">
-          {(sub?.cv_url || sub?.cover_letter_url) && (
+          {jd && <ApplyDesk jd={jd} company={j.company} title={j.title} runsKey={runsKey} onOpenRun={onOpenRun} onChanged={onFilled} />}
+          {(sub?.cv_url || sub?.cover_letter_url) && !jd && (
             <div className="row-actions job-docs">
               {sub.cv_url && (
                 <a className="btn btn-sm" href={sub.cv_url} target="_blank" rel="noreferrer">
@@ -307,6 +339,13 @@ function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onStatu
             {sub && !sub.cover_letter_url && <LinkOrText label="求職信" text={sub.cover_letter} />}
             {sub && <LinkOrText label="履歷版本" text={sub.resume_version ?? ""} url={sub.resume_version_url} />}
           </div>
+          {phd?.reasons && <div className="muted">評分原因:{phd.reasons}</div>}
+          {phd && (phd.quote || phd.why) && (
+            <div className="muted">
+              德語要求:{phd.why}
+              {phd.quote && <> 原文:「{phd.quote}」</>}
+            </div>
+          )}
           {phd?.words && <div className="muted">相關關鍵字:{phd.words}</div>}
           {lead?.reasons && <div className="pipe-reasons">{lead.reasons}</div>}
           {daily ? <NoteEdit value={daily.note} onSave={(n) => onNote(daily.url, n)} /> : interest?.note && <div className="pipe-note-text">備註:{interest.note}</div>}
@@ -335,11 +374,6 @@ function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onStatu
               <span className="muted">檔案位置</span> <span className="mono faint">{sub.app_dir}</span>
             </div>
           )}
-          {jd && (
-            <div className="pipe-actions">
-              <SubmissionApply jd={jd} company={j.company} onOpenRun={onOpenRun} />
-            </div>
-          )}
         </div>
       )}
     </article>
@@ -348,7 +382,14 @@ function JobItem({ j, make, sheetUrl, save, onDecide, onNote, onChanged, onStatu
 
 const loadPhd = async () => ({ ...(await api.pipelinePhd()), sheetUrl: null });
 
-export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string) => void }) {
+interface Props {
+  onOpenRun?: (jd: string, runId: string) => void;
+  /** #/job/<jd>: open this application. */
+  focus: string | null;
+  runs: { jd: string; mode: string; key: string }[];
+}
+
+export function JobsView({ onOpenRun, focus, runs }: Props) {
   const [reloadKey, setReloadKey] = useState(0);
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
   useEffect(() => {
@@ -392,10 +433,11 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
   const found = useMemo(() => {
     const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
     return inRegion.filter((j) => {
+      if (f.region === "phd" && f.noGerman && j.phd && germanOf(j.phd).tone !== "badge-ok") return false;
       const text = `${j.company} ${j.title} ${j.city} ${j.country} ${j.sub?.type ?? ""} ${j.phd?.words ?? ""}`.toLowerCase();
       return words.every((w) => text.includes(w));
     });
-  }, [inRegion, f.q]);
+  }, [inRegion, f.q, f.region, f.noGerman]);
   /** Every country of the region, with the number a tap would show (search + stage). */
   const countries = useMemo(() => {
     const n = new Map<string, number>(), all = new Map<string, number>();
@@ -405,8 +447,27 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
   }, [inRegion, found, f.stage]);
   /** Region + country + search; the stage tiles count these. */
   const matched = useMemo(() => found.filter((j) => !country || (j.country || UNKNOWN) === country), [found, country]);
+  const fillRuns = runs.filter((r) => r.mode === "apply").map((r) => r.key).join();
+  const { list: fillList, error: fillErr, load: loadFills } = useFills(fillRuns);
+  const fills = useMemo(() => new Map((fillList?.fills ?? []).map((x) => [x.jd, x])), [fillList]);
+  const over = useMemo(() => new Set(all.filter((j) => j.sub?.jd && j.stage !== "prep").map((j) => j.sub!.jd!)), [all]);
+  const maxFills = fillList?.max ?? 5;
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [picks, setPicks] = useState<string[] | null>(null);
+  const [pickErr, setPickErr] = useState<string[]>([]);
+  const [bulk, setBulk] = useState(false);
+  /** Something was filled or sent: the fills, the Sheet row and the bell. */
+  const onFilled = useCallback(() => {
+    loadFills();
+    refresh();
+    changed(TODO_CHANGED);
+  }, [loadFills, refresh]);
   const sort = f.sort === "deadline" && f.region !== "phd" ? "new" : f.sort;
-  const shown = useMemo(() => matched.filter((j) => f.stage === "all" || j.stage === f.stage).sort(SORTS[sort].cmp), [matched, f.stage, sort]);
+  const shown = useMemo(() => matched.filter((j) => f.stage === "all" || j.stage === f.stage || j.key === openKey).sort(SORTS[sort].cmp), [matched, f.stage, sort, openKey]); // the open one stays, also when it was just sent
+  /** Show one application wherever it is: its region, no filter, opened, on the screen. */
+  const [goal, setGoal] = useState<string | null>(focus);
+  useEffect(() => setGoal(focus), [focus]);
+  const openJob = (jd: string) => (setGoal(null), setTimeout(() => setGoal(jd)));
 
   const patch = (url: string, p: { decision?: Decision; note?: string }) =>
     daily.setData((d) => (d ? { ...d, rows: d.rows.map((r) => (r.url === url ? { ...r, ...p } : r)) } : d));
@@ -457,6 +518,23 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
   const waiting = sources.some((s) => s.l.loading && !s.l.data);
   const sheetUrl = subs.data?.sheetUrl ?? daily.data?.sheetUrl ?? null;
   const ready = !sources.slice(0, 3).some((s) => s.l.loading && !s.l.data);
+  useEffect(() => {
+    if (!goal || !ready) return;
+    const j = all.find((x) => x.sub?.jd === goal);
+    if (!j) {
+      if (!waiting) window.location.hash = `#/app/${encodeURIComponent(goal)}`; // no row in the Sheet: its own page has the same tools
+      return;
+    }
+    setOpenKey(j.key);
+    if (!shown.some((x) => x.key === j.key)) return void setF((x) => ({ ...x, region: j.region, stage: "all", country: "", q: "" }));
+    const at = shown.findIndex((x) => x.key === j.key);
+    if (at >= limit) return void setLimit(at + 10);
+    const jd = goal;
+    setGoal(null);
+    // after the row has opened
+    setTimeout(() => document.querySelector(`[data-jd="${CSS.escape(jd)}"]`)?.scrollIntoView({ block: "start" }), 50);
+  }, [goal, ready, waiting, all, shown, limit]);
+  const canFill = shown.filter((j) => fillable(j, fills.get(j.sub?.jd ?? "")));
   return (
     <>
       <div className="page-head jobs-head">
@@ -487,6 +565,7 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
           </button>
         </div>
       )}
+      <FillPanel fills={fillList?.fills ?? []} error={fillErr} max={maxFills} full={!!fillList && fillList.open >= fillList.maxOpen} over={over} onOpen={openJob} onChanged={loadFills} />
       <FormMailPanel jobs={all} onOpenRun={onOpenRun} />
       <div className="region-tabs" role="group" aria-label="地區">
         {REGIONS.map((r) => (
@@ -501,7 +580,10 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
         <>
           {f.region === "phd" && (
             <p className="muted phd-note">
-              {phd.data?.date ? `${phd.data.date} 的搜尋結果。相關程度和德語是用關鍵字判斷,申請前請看原文。` : phd.loading ? "讀取博士職缺中…" : "還沒有博士搜尋的結果。"}
+              {phd.data?.date ? `${phd.data.date} 的搜尋結果。評分(滿分 10)和德國職缺的德語要求都是讀過公告全文判斷的,點開可以看原因。` : phd.loading ? "讀取博士職缺中…" : "還沒有博士搜尋的結果。"}
+              <label className="form-remember">
+                <input type="checkbox" checked={f.noGerman} onChange={(e) => set({ noGerman: e.target.checked })} /> 只看不需要德語的
+              </label>
               {nGerman > 0 && (
                 <label className="form-remember">
                   <input type="checkbox" checked={f.german} onChange={(e) => set({ german: e.target.checked })} /> 也顯示需要德語的({nGerman})
@@ -551,6 +633,16 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
                   </option>
                 ))}
             </select>
+            {!picks && !bulk && matched.some((j) => fillable(j, fills.get(j.sub?.jd ?? ""))) && (
+              <button className="btn-sm btn-primary" onClick={() => (setBulk(true), setPickErr([]))} title="把這個清單裡能自動填的表都填好,不會送出">
+                全部自動填
+              </button>
+            )}
+            {canFill.length > 1 && !picks && !bulk && (
+              <button className="btn-sm" onClick={() => (setPicks([]), setPickErr([]))} title={`選幾份一起填表,最多 ${maxFills} 份`}>
+                一次填多份
+              </button>
+            )}
             <span className="muted sub-count">{shown.length} 筆</span>
             {(f.q !== "" || country !== "" || f.stage !== "all") && (
               <button className="btn-sm btn-ghost" onClick={() => set({ stage: "all", q: "", country: "" })}>
@@ -558,12 +650,32 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
               </button>
             )}
           </div>
+          {bulk && (
+            <BulkBar
+              jobs={matched.filter((j) => fillable(j, fills.get(j.sub?.jd ?? ""))).map((j) => ({ jd: j.sub!.jd!, company: j.company, score: fitOf(j) }))}
+              fills={fills}
+              max={maxFills}
+              maxOpen={fillList?.maxOpen ?? 20}
+              onCancel={() => setBulk(false)}
+              onDone={(failed) => (setBulk(false), setPickErr(failed), onFilled())}
+            />
+          )}
+          {pickErr.length > 0 && (
+            <div className="error" role="alert">
+              {pickErr.map((m) => <div key={m}>沒有開始填:{m}</div>)}
+              <button className="btn-sm" onClick={() => setPickErr([])}>知道了</button>
+            </div>
+          )}
           {shown.length === 0 ? (
             <div className="empty panel">{inRegion.length ? "沒有符合條件的職缺" : "這一類目前沒有職缺"}</div>
           ) : (
             <div className="sub-list panel">
               {shown.slice(0, limit).map((j) => (
-                <JobItem key={j.key} j={j} make={make} sheetUrl={sheetUrl} save={j.daily && saves[j.daily.url]} onDecide={onDecide} onNote={onNote} onChanged={refresh} onStatus={onStatus} history={j.sub && j.url ? tracked.get(urlKey(j.url)) : undefined} onHistory={loadHistory} onOpenRun={onOpenRun} />
+                <JobItem key={j.key} j={j} make={make} sheetUrl={sheetUrl} save={j.daily && saves[j.daily.url]} onDecide={onDecide} onNote={onNote} onChanged={refresh} onStatus={onStatus} open={openKey === j.key} onToggle={() => setOpenKey((k) => (k === j.key ? null : j.key))}
+                  fill={j.sub?.jd ? fills.get(j.sub.jd) : undefined} runsKey={j.sub?.jd ? runs.filter((r) => r.jd === j.sub!.jd).map((r) => r.key).join() : ""} onFilled={onFilled}
+                  picking={picks !== null}
+                  pick={picks && fillable(j, fills.get(j.sub?.jd ?? "")) ? { on: picks.includes(j.sub!.jd!), full: picks.length >= maxFills, set: (on) => setPicks((p) => (on ? [...(p ?? []), j.sub!.jd!] : (p ?? []).filter((x) => x !== j.sub!.jd))) } : null}
+                  history={j.sub && j.url ? tracked.get(urlKey(j.url)) : undefined} onHistory={loadHistory} onOpenRun={onOpenRun} />
               ))}
             </div>
           )}
@@ -571,6 +683,14 @@ export function JobsView({ onOpenRun }: { onOpenRun?: (jd: string, runId: string
             <button className="sub-more" onClick={() => setLimit((n) => n + PAGE)}>
               再顯示 {Math.min(PAGE, shown.length - limit)} 筆(還有 {shown.length - limit} 筆)
             </button>
+          )}
+          {picks && (
+            <FillBar
+              picked={picks.map((jd) => ({ jd, company: all.find((j) => j.sub?.jd === jd)?.company ?? jd }))}
+              max={maxFills}
+              onCancel={() => setPicks(null)}
+              onDone={(failed) => (setPicks(null), setPickErr(failed), onFilled())}
+            />
           )}
         </>
       )}

@@ -6,7 +6,7 @@
 
 Steps
   a) search   careers.py (company careers pages, first source; real runs only), indeed.py (Indeed connector, second; once a week, real runs only), then headless `claude -p "/daily-job-tracker --hours N --pipeline"` → jobs JSON, plus freehire.py (public
-              API, real runs only) → dedupe against every Sheet tab → one row per job advertised in several cities
+              API, real runs only) and bigco.py (large employers by name, same API) → dedupe against every Sheet tab → one row per job advertised in several cities
               (consolidate) → score_jobs.py → pipeline_append (每日職缺). Jobs per source go to the ledger
               (by_source); source_health() turns a source that went quiet into a summary line.
               Once per day (ledger); a missed day widens N.
@@ -21,7 +21,7 @@ Steps
               PIPELINE_MAX_CV (5) per day. Per job: headless /tailor-cv (apply) + /cover-letter → Notion 投遞紀錄 row
               with both PDFs → submissions_append (投遞表單) → 處理狀態=已產 CV + links. A failure is logged and the
               job retried next day; after PIPELINE_MAX_ATTEMPTS (2) failures 處理狀態=失敗.
-     phd      `python -m phd` (universities and institutes in Germany and the Netherlands, no model) → reports/phd_<date>.xlsx,
+     phd      `python -m phd` (universities and institutes in Germany and the Netherlands; a model reads whether a fitting post in Germany needs German) → reports/phd_<date>.xlsx,
               shown under 博士 on the dashboard. Once per day; PIPELINE_PHD=0 turns it off.
      tracker  the Sheet's 狀態 changes → dated events in data/pipeline/tracker.db (tracker_db.py), one backup a day.
   d) summary  dated child page under Notion GERMAN PLAN + the same text on stdout.
@@ -30,8 +30,8 @@ Idempotent: data/pipeline/runs/<date>.json records each step and each job's sub-
 a rerun resumes where it stopped and never duplicates; the Sheet dedupes by URL as well. Never submits an
 application. Logs: data/pipeline/logs/.
 
-Env: PIPELINE_CAREERS=0 (careers pages off) · PIPELINE_INDEED=0 (Indeed connector off; `daily` = every day instead of weekly) · PIPELINE_MAX_CV=5 · PIPELINE_AUTO_CV_SCORE=7 (決定 becomes 是 from this score; 0 = off) · PIPELINE_AUTO_CV_DAYS=7 · PIPELINE_SHOW_SCORE=7 (lower 每日職缺 / 興趣職缺 rows are hidden; 0 = show all) · PIPELINE_SHOW_SINCE=2026-12-01 (older ones too; 0 = show all) · PIPELINE_MAX_ATTEMPTS=2 · PIPELINE_HOURS=48 · PIPELINE_CV_TIMEOUT=5400 (s) ·
-PIPELINE_DATA=<repo>/data/pipeline · PIPELINE_BROWSER_JD=0 (no Chrome fallback) · PIPELINE_MODEL=opus · CLAUDE_BIN=claude · CODEX_BIN=codex · AI_JOB_TRACKER_SHEET_CONFIG.
+Env: PIPELINE_CAREERS=0 (careers pages off) · PIPELINE_BIGCO=0 (large employers off) · PIPELINE_INDEED=0 (Indeed connector off; `daily` = every day instead of weekly) · PIPELINE_MAX_CV=5 · PIPELINE_AUTO_CV_SCORE=7 (決定 becomes 是 from this score; 0 = off) · PIPELINE_AUTO_CV_DAYS=7 · PIPELINE_SHOW_SCORE=7 (lower 每日職缺 / 興趣職缺 rows are hidden; 0 = show all) · PIPELINE_SHOW_SINCE=2026-12-01 (older ones too; 0 = show all) · PIPELINE_MAX_ATTEMPTS=2 · PIPELINE_HOURS=48 · PIPELINE_CV_TIMEOUT=5400 (s) ·
+PIPELINE_DATA=<repo>/data/pipeline · PIPELINE_BROWSER_JD=0 (no Chrome fallback) · PIPELINE_MODEL=opus · SCORE_ENGINE=opus (or codex) · CLAUDE_BIN=claude · CODEX_BIN=codex · AI_JOB_TRACKER_SHEET_CONFIG.
 """
 import argparse
 import datetime as dt
@@ -55,6 +55,7 @@ for _bin in (Path.home() / ".npm-global" / "bin", Path.home() / ".local" / "bin"
     if _bin.is_dir() and str(_bin) not in os.environ.get("PATH", "").split(":")[:2]:
         os.environ["PATH"] = f"{_bin}:{os.environ.get('PATH', '')}"
 import browser_jd  # noqa: E402
+import bigco  # noqa: E402
 import careers  # noqa: E402
 import drive_upload  # noqa: E402
 import freehire  # noqa: E402
@@ -530,7 +531,12 @@ def step_search(ctx):
         fh = freehire.search(hours, log=ctx.log)  # the agent's jobs come first: their JD text wins the dedupe
         for e in fh["errors"]:
             ctx.failures.append({"url": "", "step": "freehire 來源", "reason": e})
-    jobs += fh["jobs"]
+    big = {"jobs": [], "errors": []}
+    if getattr(ctx, "live_fetch", False) and os.environ.get("PIPELINE_BIGCO") != "0":
+        big = bigco.search(known | {score_jobs.url_key(j["url"]) for j in jobs + fh["jobs"]}, indeed.tracked(ctx.sheet), log=ctx.log)
+        for e in big["errors"]:
+            ctx.failures.append({"url": "", "step": "大公司來源", "reason": e})
+    jobs += fh["jobs"] + big["jobs"]
     counts = by_source(jobs)
     fresh, seen = [], set(known)
     for j in jobs:
@@ -540,7 +546,7 @@ def step_search(ctx):
         seen.add(k)
         fresh.append(j)
     fresh, mass = consolidate(fresh)
-    ctx.log(f"search: {len(jobs)} 筆有連結(公司官網 {len(official['jobs'])}、Indeed {len(ind['jobs'])}、freehire {len(fh['jobs'])}),{len(fresh)} 筆是新的(視窗 {hours} 小時)"
+    ctx.log(f"search: {len(jobs)} 筆有連結(公司官網 {len(official['jobs'])}、Indeed {len(ind['jobs'])}、freehire {len(fh['jobs'])}、大公司 {len(big['jobs'])}),{len(fresh)} 筆是新的(視窗 {hours} 小時)"
             + (f",{len(mass)} 組同職缺多城市張貼已合併" if mass else ""))
     fetch = (lambda u: "(dry-run JD)") if ctx.dry_run else score_jobs.fetch_jd
     scored = score_jobs.score_jobs(fresh, dry_run=ctx.dry_run, log=ctx.log, fetch=fetch, exclude_german=True)
@@ -565,6 +571,8 @@ def step_search(ctx):
         indeed.ran(ctx.day, ind["listed"])
     if ind["jobs"]:  # after the Sheet write: a failed run brings them again tomorrow
         indeed.remember([j for j, sc in zip(fresh, scored) if j.get("source") == "indeed" and not sc.get("error")])
+    if big["jobs"]:
+        bigco.remember([j for j, sc in zip(fresh, scored) if not sc.get("error")])
     added_keys = {score_jobs.url_key(a["url"]) for a in added}
     if german:
         ctx.log(f"search: {len(german)} 筆讀 JD 原文後判定需要德語,不寫入 Sheet")
@@ -578,6 +586,7 @@ def step_search(ctx):
               careers={k: official[k] for k in ("boards", "listed", "by_country", "dropped", "reasons") if k in official},
               indeed={k: ind[k] for k in ("listed", "dropped", "reasons", "cost") if k in ind},
               freehire={k: fh.get(k) for k in ("raw", "by_country", "dropped") if k in fh},
+              bigco={k: big[k] for k in ("raw", "by_country", "dropped") if k in big},
               new=[r for r in rows if score_jobs.url_key(r["url"]) in added_keys])
     ctx.ledger.save()
     step_notion(ctx, "notion(搜尋後)")
@@ -1233,6 +1242,8 @@ def main(argv=None):
     ctx.sheet = Sheet(write=not (a.dry_run and not explicit), log=ctx.log)
     # Real runs only: tests point AI_JOB_TRACKER_SHEET_CONFIG at a fake and must never open Chrome.
     ctx.use_browser = not a.dry_run and not explicit and os.environ.get("PIPELINE_BROWSER_JD") != "0"
+    if not a.dry_run and not explicit:  # Opus reads and scores the postings, also in the PhD search this run starts; Codex steps in
+        os.environ.setdefault("SCORE_ENGINE", "opus")
     ctx.live_fetch = not a.dry_run and not explicit  # the closed-posting check before a CV run fetches the page
 
     DATA.mkdir(parents=True, exist_ok=True)

@@ -20,6 +20,7 @@ import type {
 import type { LiveInput, LiveTab } from "../shared/live";
 import type { DailyRow, Decision, FormMailList, InterestAppendResult, InterestRow, MakeJob, PhdList, PipelineList, SubmissionRow } from "../shared/pipeline";
 import type { Interview, TrackerDump } from "../shared/report";
+import type { BulkItem, FillList } from "../shared/fills";
 import type { TodoList } from "../shared/todo";
 import type { FormMemory, FormSuggestResult, FormView } from "../shared/form";
 
@@ -69,12 +70,16 @@ export const api = {
   sotLeads: (jd: string) => request<SotLeadsResult>(`/api/applications/${encodeURIComponent(jd)}/sot-leads`),
   applyInfo: (jd: string) =>
     request<ApplyInfo & { runId: string | null; runStatus: RunStatus | null }>(`/api/applications/${encodeURIComponent(jd)}/apply`),
-  startApply: (jd: string, url: string, force = false) =>
+  startApply: (jd: string, url: string, force = false, batch = false) =>
     request<{ runId: string; position: number; status: RunStatus; url: string }>(`/api/applications/${encodeURIComponent(jd)}/apply`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url, force }),
+      body: JSON.stringify({ url, force, batch }),
     }),
+  fills: () => request<FillList>("/api/apply/fills"),
+  bulk: () => request<BulkItem[]>("/api/apply/bulk"),
+  stopBulk: () => request<{ cancelled: number }>("/api/apply/bulk", { method: "DELETE" }),
+  dismissFill: (jd: string) => request<{ ok: boolean }>(`/api/applications/${encodeURIComponent(jd)}/apply/dismiss`, post({})),
   form: (jd: string) => request<FormView>(`/api/applications/${encodeURIComponent(jd)}/apply/form`),
   answerForm: (jd: string, key: string, answer: string[], remember: boolean) =>
     request<FormView>(`/api/applications/${encodeURIComponent(jd)}/apply/form`, post({ key, answer, remember })),

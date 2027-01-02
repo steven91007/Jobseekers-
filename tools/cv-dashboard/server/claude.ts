@@ -1,5 +1,5 @@
 // Headless Claude Code runs (`claude -p … --output-format stream-json`): a FIFO queue, up to
-// MAX_CONCURRENT_RUNS at once, never two on the same application, coordinated through a shared run board.
+// MAX_CONCURRENT_RUNS at once (form fills: MAX_CONCURRENT_FILLS of their own), never two on the same application, coordinated through a shared run board.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -12,6 +12,7 @@ import {
   CLAUDE_BIN,
   CLAUDE_TIMEOUT_MS,
   DATA_DIR,
+  MAX_CONCURRENT_FILLS,
   MAX_CONCURRENT_RUNS,
   PYTHON,
   REPO_ROOT,
@@ -260,6 +261,8 @@ export interface CustomRun {
   beforeLaunch?: () => string | void;
   /** Awaited after the process exits, before the run is marked finished. */
   afterExit?: (run: ClaudeRun) => Promise<void> | void;
+  /** Set for a run of a big batch: it waits behind every other run of its kind, and while this returns true (`running` = runs of its kind). */
+  hold?: (running: number) => boolean;
 }
 
 export interface StartRequest {
@@ -272,6 +275,7 @@ export interface StartRequest {
 
 export interface RunnerOptions {
   maxConcurrent?: number;
+  maxFills?: number;
   /** Finished runs kept on the board. */
   boardHistory?: number;
 }
@@ -327,12 +331,14 @@ export class ClaudeRunner extends EventEmitter {
   private appDirs = new Map<string, string>();
   private boardTimer: NodeJS.Timeout | null = null;
   readonly maxConcurrent: number;
+  readonly maxFills: number;
   private boardHistory: number;
 
   constructor(opts: RunnerOptions = {}) {
     super();
     this.setMaxListeners(0);
     this.maxConcurrent = Math.max(1, opts.maxConcurrent ?? MAX_CONCURRENT_RUNS);
+    this.maxFills = Math.max(1, opts.maxFills ?? MAX_CONCURRENT_FILLS);
     this.boardHistory = opts.boardHistory ?? 10;
     this.writeBoard();
   }
@@ -362,6 +368,16 @@ export class ClaudeRunner extends EventEmitter {
     return i < 0 ? null : i + 1;
   }
 
+  /** Running and allowed at once among the runs of this kind. */
+  private slots(run: ClaudeRun): { used: number; max: number } {
+    const fill = run.mode === "apply";
+    return { used: [...this.active.values()].filter((a) => (a.run.mode === "apply") === fill).length, max: fill ? this.maxFills : this.maxConcurrent };
+  }
+  private slotText(run: ClaudeRun): string {
+    const { used, max } = this.slots(run);
+    return `(${used}/${max} running)`;
+  }
+
   /** Queue a run; it starts at once if a slot is free and its application is idle. */
   start(req: StartRequest): ClaudeRun {
     const run: ClaudeRun = {
@@ -384,7 +400,9 @@ export class ClaudeRunner extends EventEmitter {
       filesChanged: [],
     };
     this.store.runs.push(run);
-    this.queue.push({ run, appDir: req.appDir, custom: req.custom });
+    // one started by hand does not wait behind a batch
+    const at = req.custom?.hold ? -1 : this.queue.findIndex((q) => q.custom?.hold && q.run.mode === run.mode);
+    this.queue.splice(at < 0 ? this.queue.length : at, 0, { run, appDir: req.appDir, custom: req.custom });
     this.appDirs.set(run.id, relToRepo(req.appDir));
     this.pump();
     if (run.status === "queued") {
@@ -393,12 +411,26 @@ export class ClaudeRunner extends EventEmitter {
       this.push(run, {
         t: Date.now(),
         type: "system",
-        text: `queued at position ${pos}${sameApp ? ` (waits for the other ${run.jd} run)` : ` (${this.active.size}/${this.maxConcurrent} running)`}`,
+        text: `queued at position ${pos}${sameApp ? ` (waits for the other ${run.jd} run)` : ` ${this.slotText(run)}`}`,
       });
     }
     this.store.save();
     this.changed(true);
     return run;
+  }
+
+  /** Waiting runs of a batch. */
+  batchIds(): string[] {
+    return this.queue.filter((q) => q.custom?.hold).map((q) => q.run.id);
+  }
+
+  /** What held a batch back may be over. */
+  resume(): void {
+    const before = this.queue.length;
+    this.pump();
+    if (this.queue.length === before) return;
+    this.store.save();
+    this.changed(true);
   }
 
   cancel(id: string): boolean {
@@ -454,9 +486,10 @@ export class ClaudeRunner extends EventEmitter {
 
   /** Start queued runs, FIFO, skipping any whose application already has a run going. */
   private pump(): void {
-    for (let i = 0; i < this.queue.length && this.active.size < this.maxConcurrent; ) {
+    for (let i = 0; i < this.queue.length; ) {
       const busy = new Set([...this.active.values()].map((a) => a.run.jd));
-      if (busy.has(this.queue[i].run.jd)) {
+      const { used, max } = this.slots(this.queue[i].run);
+      if (used >= max || busy.has(this.queue[i].run.jd) || this.queue[i].custom?.hold?.(used)) {
         i++;
         continue;
       }
@@ -512,7 +545,7 @@ export class ClaudeRunner extends EventEmitter {
       }, custom?.timeoutMs ?? CLAUDE_TIMEOUT_MS),
     };
     this.active.set(run.id, a);
-    this.push(run, { t: Date.now(), type: "system", text: `started (${this.active.size}/${this.maxConcurrent} running)` });
+    this.push(run, { t: Date.now(), type: "system", text: `started ${this.slotText(run)}` });
 
     let buf = "";
     child.stdout!.setEncoding("utf-8").on("data", (chunk: string) => {

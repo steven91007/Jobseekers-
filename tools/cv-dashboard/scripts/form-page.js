@@ -166,7 +166,7 @@
 
   return {
     scan: () => build().map(({ key, label, type, options, value, required }) => ({ key, label, type, options, value, required })),
-    /** Scrolls the control into view; its centre for a real mouse click. */
+    /** Scrolls the control into view; its centre for a real mouse click. covered: an option of an open list lies there. */
     place(key) {
       const f = find(key);
       if (!f) return null;
@@ -175,7 +175,8 @@
       const box = f.type === "combobox" ? el.closest('[class*="control" i]') || el : el;
       const again = find(key); // frame offsets after the scroll
       const r = box.getBoundingClientRect();
-      return { x: again.x + r.left + r.width / 2, y: again.y + r.top + r.height / 2 };
+      const hit = f.doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { x: again.x + r.left + r.width / 2, y: again.y + r.top + r.height / 2, covered: !!hit?.closest?.("[role=option],[role=listbox]") };
     },
     /** Options of the list that is open now, with their position. */
     list(key) {

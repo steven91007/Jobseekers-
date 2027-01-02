@@ -1,6 +1,6 @@
 """Fill the cover-letter .docx template with per-job slots and export a PDF.
 
-Runs under the project's venv (python-docx, PyMuPDF; PDF: Word through docx2pdf on Windows, Pages on macOS).
+Runs under the project's venv (python-docx, PyMuPDF; PDF: Word through docx2pdf on Windows, Pages or LibreOffice on macOS).
 Call it through build_letter.sh, which picks the venv and, from WSL, converts POSIX paths to Windows paths.
 
     build_letter.py build --template T.docx --slots slots.json --out Letter.docx [--pdf]
@@ -25,10 +25,10 @@ TEMPLATE_TITLE = "Agentic AI Engineer"
 P3_OPENING = ("Your international orientation and diverse team fascinate me, since I have always "
               "been interested in working in diverse environments.")
 P2_START = "As you will see from my CV,"
-MOVE_RE = re.compile(r"(plan to move to )([A-Z][A-Za-z ]+?)( on )")
-# no move date for these countries (candidate's rule, CONF-av2): the date is the move to Germany, and a visa comes first
+MOVE_RE = re.compile(r"(am relocating to )([A-Z][A-Za-z ]+?)(, and can start on )")
+# no move date for these countries (candidate's rule, CONF-av2): a visa comes first
 NO_DATE = {"Australia", "the United Arab Emirates", "United Arab Emirates"}
-MOVE_DATE_RE = re.compile(r"\bI plan to move to [A-Z][A-Za-z ]+? on [A-Z][a-z]+ \d{1,2}(?:st|nd|rd|th)?, \d{4}")
+MOVE_DATE_RE = re.compile(r", am relocating to [A-Z][A-Za-z ]+?, and can start on [A-Z][a-z]+ \d{1,2}(?:st|nd|rd|th)?, \d{4}")
 VISA_LINE = "I do not need visa sponsorship."
 # candidate's visa position per destination (CONF-i3); other countries must be confirmed first
 VISA = {"Germany": VISA_LINE, "the Netherlands": VISA_LINE, "Netherlands": VISA_LINE, "Ireland": VISA_LINE,
@@ -85,7 +85,7 @@ def build(template: Path, slots: dict, out: Path) -> list[str]:
                 t = t.replace(P3_OPENING, line)
                 done["opening"] += 1
             if country in NO_DATE and MOVE_DATE_RE.search(t):
-                t = MOVE_DATE_RE.sub(f"I am open to relocating to {country}", t, count=1)
+                t = MOVE_DATE_RE.sub(f" and I am open to relocating to {country}", t, count=1)
                 done["country"] += 1
             elif country not in NO_DATE and MOVE_RE.search(t):
                 t = MOVE_RE.sub(lambda m: m.group(1) + country + m.group(3), t, count=1)
@@ -144,8 +144,7 @@ def to_pdf(docx_path: Path) -> Path:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tailor-cv" / "scripts"))
         import pages_pdf
 
-        pages_pdf.convert(docx_path, pdf_path)
-        print(f"pdf    -> {pdf_path} (Pages)")
+        print(f"pdf    -> {pdf_path} ({pages_pdf.convert(docx_path, pdf_path)})")
         return pdf_path
     from docx2pdf import convert  # Word COM automation
 

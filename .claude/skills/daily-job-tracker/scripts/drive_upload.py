@@ -2,7 +2,8 @@
 can view", and return the view links (for referral messages, 投遞表單 and Notion).
 
 Re-uploading a file with the same name into the same company folder replaces its content (same file id → the link
-never changes). Scope `drive.file`: the app sees only the files it created.
+never changes). Two jobs at one company often have the same file name (CV_<Name>_<Co>.pdf): the second job's file gets the role
+in its name, so it does not overwrite the first one's. Scope `drive.file`: the app sees only the files it created.
 
     python3 drive_upload.py --auth                         # once, interactive: prints the consent URL
     python3 drive_upload.py --upload "<Company>" a.pdf [b.pdf]
@@ -24,13 +25,18 @@ from pathlib import Path
 import google_auth
 
 CONF_DIR = Path(os.environ.get("AI_JOB_TRACKER_CONF_DIR") or Path.home() / ".config" / "ai-job-tracker")
-FILES = CONF_DIR / "drive_files.json"  # "<Company>/<file name>" → {"id", "link"}
+FILES = CONF_DIR / "drive_files.json"  # "<Company>/<file name>" → {"id", "link", "app": its application folder}
 ROOT_FOLDER = "CV for referrals"
 BASE = os.environ.get("DRIVE_API_BASE", "https://www.googleapis.com").rstrip("/")  # tests: a local fake Drive
 API = f"{BASE}/drive/v3"
 UPLOAD = f"{BASE}/upload/drive/v3"
 REPO = Path(__file__).resolve().parents[4]
 FOLDER_MIME = "application/vnd.google-apps.folder"
+
+
+def app_folder(path):
+    """The dated folder of one application (also of its letter): "20261230_Acme_AI-Engineer"; "" outside of one."""
+    return next((p for p in reversed(Path(path).parts[:-1]) if re.match(r"\d{8}_", p)), "")
 
 
 class DriveError(RuntimeError):
@@ -100,16 +106,23 @@ class Drive:
         """Upload or replace <company>/<basename>; returns the anyone-with-link view URL."""
         path = Path(path)
         company = re.sub(r"[\\/]+", "-", company).strip() or "Unknown"
-        key = f"{company}/{path.name}"
         data = path.read_bytes()
         parent = self.folder(company, self.folder(ROOT_FOLDER))
-        known = self.files.get(key) or self.find(path.name, parent)
+        app = app_folder(path)
+        role = app.split("_", 2)[2] if app.count("_") >= 2 else ""
+        names = [path.name] + ([f"{path.stem}_{role}{path.suffix}", f"{path.stem}_{role}_{app[:8]}{path.suffix}"] if role else [])
+        for name in names:  # the first name that is free or already this job's
+            key = f"{company}/{name}"
+            known = self.files.get(key) or self.find(name, parent)
+            owner = known and next((f["app"] for f in self.files.values() if f["id"] == known["id"] and f.get("app")), "")
+            if not (app and owner and owner != app):
+                break
         if known:
             got = self.call("PATCH", f"{UPLOAD}/files/{known['id']}?uploadType=media&fields=id,webViewLink", data,
                             {"Content-Type": "application/pdf"})
         else:
             boundary = "pipeline-" + uuid.uuid4().hex
-            meta = json.dumps({"name": path.name, "parents": [parent], "mimeType": "application/pdf"})
+            meta = json.dumps({"name": name, "parents": [parent], "mimeType": "application/pdf"})
             body = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n"
                     f"--{boundary}\r\nContent-Type: application/pdf\r\n\r\n").encode() + data + f"\r\n--{boundary}--".encode()
             got = self.call("POST", f"{UPLOAD}/files?uploadType=multipart&fields=id,webViewLink", body,
@@ -117,7 +130,7 @@ class Drive:
             self.call("POST", f"{API}/files/{got['id']}/permissions", json.dumps({"role": "reader", "type": "anyone"}).encode(),
                       {"Content-Type": "application/json"})
         link = got.get("webViewLink") or (known or {}).get("link") or f"https://drive.google.com/file/d/{got['id']}/view"
-        self.files[key] = {"id": got["id"], "link": link}
+        self.files[key] = {"id": got["id"], "link": link, **({"app": app or owner} if app or owner else {})}
         self.files_path.parent.mkdir(parents=True, exist_ok=True)
         self.files_path.write_text(json.dumps(self.files, ensure_ascii=False, indent=1), encoding="utf-8")
         return link

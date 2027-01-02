@@ -132,7 +132,15 @@ export interface PhdRow {
   title: string;
   posted: string;
   deadline: string;
+  /** 未要求德語 | 德語加分 | 要求德語 | 德文公告,沒寫明 | 德語待確認 | 未讀到內文 (the keyword rule also writes 德文公告,需確認 / 可用英文) */
   german: string;
+  /** The level asked for ("C1"), the sentence of the ad that decides, and why. Missing in reports before 2027-01-02. */
+  level?: string;
+  quote?: string;
+  why?: string;
+  /** 1-10 as text ("" = not scored), for a doctorate (`phd/score.py`), and the part marks with the reasons. */
+  score?: string;
+  reasons?: string;
   kind: string;
   words: string;
   url: string;
