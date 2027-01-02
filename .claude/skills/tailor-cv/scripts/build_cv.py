@@ -1,6 +1,6 @@
 """Convert between the CV Markdown subset and .docx / .pdf.
 
-Runs under the project's venv (python-docx; PDF: Word through docx2pdf on Windows, Pages on macOS).
+Runs under the project's venv (python-docx; PDF: Word through docx2pdf on Windows, Pages or LibreOffice on macOS).
 Call it through build_cv.sh, which picks the venv and, from WSL, converts POSIX paths to Windows paths.
 
     build_cv.py extract --docx CV_template.docx --out CV_template.md
@@ -248,8 +248,7 @@ def to_pdf(docx_path: Path) -> Path:
     if sys.platform == "darwin":
         import pages_pdf
 
-        pages_pdf.convert(docx_path, pdf_path)  # no LibreOffice fallback: its layout differs
-        print(f"pdf  -> {pdf_path} (Pages)")
+        print(f"pdf  -> {pdf_path} ({pages_pdf.convert(docx_path, pdf_path)})")
         return pdf_path
     soffice = shutil.which("soffice") or shutil.which("soffice.exe") or (
         r"C:\Program Files\LibreOffice\program\soffice.exe"

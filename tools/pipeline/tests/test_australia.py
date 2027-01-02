@@ -59,14 +59,14 @@ class Places(unittest.TestCase):
 class Visa(unittest.TestCase):
     def test_verdicts(self):
         for text, country, want in [
-                ("We build agents.", "澳洲", "unverified"),
-                ("You must have full working rights in Australia.", "澳洲", "fail"),
-                ("You must have full and unrestricted work rights.", "澳洲", "fail"),
+                ("We build agents.", "澳洲", "none"),
+                ("You must have full working rights in Australia.", "澳洲", "unverified"),
+                ("You must have full and unrestricted work rights.", "澳洲", "unverified"),
                 ("You must have full working rights in Australia. Visa sponsorship is available for senior hires.", "澳洲", "unverified"),
                 ("We are unable to offer visa sponsorship for this role.", "澳洲", "fail"),
-                ("You must be an Australian citizen, permanent resident or hold a valid work visa.", "澳洲", "fail"),
-                ("You must be an Australian citizen or able to obtain a work visa.", "澳洲", "unverified"),
-                ("We welcome Australian citizens, permanent residents or people on a work visa.", "澳洲", "unverified"),
+                ("You must be an Australian citizen, permanent resident or hold a valid work visa.", "澳洲", "unverified"),
+                ("You must be an Australian citizen or able to obtain a work visa.", "澳洲", "none"),
+                ("We welcome Australian citizens, permanent residents or people on a work visa.", "澳洲", "none"),
                 ("You must be an Australian citizen.", "Australia", "fail"),
                 ("Applicants must hold an NV1 clearance.", "澳洲", "fail"),
                 ("Visa sponsorship is available for this role.", "澳洲", "pass"),
@@ -77,17 +77,18 @@ class Visa(unittest.TestCase):
 
     def test_the_reason_quotes_the_demand(self):
         line = eg.reason(eg.check("We build agents. You must have full working rights in Australia.", "澳洲"))
-        self.assertTrue(line.startswith("⛔"))
+        self.assertTrue(line.startswith("⚠️"))
         self.assertIn("full working rights in Australia", line)
-        self.assertIn("澳洲職缺未提簽證贊助", eg.reason(eg.check("We build agents.", "澳洲")))
+        self.assertIsNone(eg.reason(eg.check("We build agents.", "澳洲")))
+        self.assertTrue(eg.reason(eg.check("We cannot sponsor visas.", "澳洲")).startswith("⛔"))
 
     def test_the_cover_letter_knows_australia(self):
         sys.path.insert(0, str(SCRIPTS.parents[1] / "cover-letter" / "scripts"))
         import build_letter
         self.assertEqual(build_letter.VISA["Australia"], "I will need visa sponsorship.")
         self.assertIn("Australia", build_letter.NO_DATE)
-        line = "I am currently living in Taiwan and I plan to move to Germany on January 1st, 2027. I do not"
-        self.assertEqual(build_letter.MOVE_DATE_RE.sub("X", line), "I am currently living in Taiwan and X. I do not")
+        line = "I am currently living in Taiwan, am relocating to Germany, and can start on March 1st, 2027. I do not"
+        self.assertEqual(build_letter.MOVE_DATE_RE.sub("X", line), "I am currently living in TaiwanX. I do not")
 
 
 if __name__ == "__main__":

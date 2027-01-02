@@ -9,7 +9,7 @@
   confirmation says so. Staging ≠ production. "Matching" / "identical" only with a parity check.
 - A result belongs to the work that caused it (placement implies causation).
 - Never state or imply visa status or availability. The contact line gives the candidate's
-  location (Germany) only — no relocation note.
+  location and destination only ("Taiwan, relocating to Germany", set by `assemble_cv.py`).
 - Contact line links are hyperlinked labels, not raw URLs: `[LinkedIn](…)  |  [GitHub](…)  |
   [Personal Website](https://steven91007.github.io/)` (assemble_cv.py CONTACT; build_cv.py turns
   `[text](url)` into a Word hyperlink). Keep the line on one rendered line.

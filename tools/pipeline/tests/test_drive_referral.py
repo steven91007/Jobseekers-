@@ -56,6 +56,21 @@ class Drive(unittest.TestCase):
         self.assertEqual(f[pdf_id]["data"], b"%PDF v2")
         self.assertEqual(sum(1 for v in f.values() if v["name"] == self.cv.name), 1)
 
+    def test_two_jobs_at_one_company_keep_their_own_file(self):
+        t, links = Path(self.tmp.name), {}
+        jobs = ("20261230_Acme_AI-Engineer", "20261230_Acme_Data-Engineer", "20270105_Acme_Data-Engineer")
+        for turn in (1, 2):
+            for job in jobs:
+                pdf = t / "cv" / job / "v3_cards" / "CV_X_Acme.pdf"
+                pdf.parent.mkdir(parents=True, exist_ok=True)
+                pdf.write_bytes(f"{job} {turn}".encode())
+                link = self.drive.upload("Acme", pdf)
+                self.assertEqual(links.setdefault(job, link), link)
+        self.assertEqual(len(set(links.values())), 3)
+        got = {v["name"]: v["data"].decode() for v in self.fake.files.values() if v["name"].endswith(".pdf")}
+        self.assertEqual(got, {"CV_X_Acme.pdf": f"{jobs[0]} 2", "CV_X_Acme_Data-Engineer.pdf": f"{jobs[1]} 2",
+                               "CV_X_Acme_Data-Engineer_20270105.pdf": f"{jobs[2]} 2"})
+
     def test_lost_mapping_still_replaces_by_name(self):
         link = self.drive.upload("Acme", self.cv)
         fresh = drive_upload.Drive(token="tok", http=self.fake, files_path=Path(self.tmp.name) / "other.json")
