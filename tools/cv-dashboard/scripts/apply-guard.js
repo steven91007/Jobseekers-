@@ -10,21 +10,22 @@
     /^submit( (my |your |the )?application)?$/,
     /^send( (my |your |the )?application)?$/,
     /^(confirm|review) and submit$/,
-    /^apply now$/,
     /^finish( application)?$/,
     /^(jetzt )?bewerbung (abschicken|absenden|senden|einreichen)$/,
     /^(abschicken|absenden|einreichen)$/,
-    /^jetzt bewerben$/,
     /^verzenden$/,
     /^sollicitatie (versturen|verzenden)$/,
   ];
+  // "Apply now" on a job advert only opens the form; it is final where there is something to send.
+  const MAYBE = [/^apply now$/, /^jetzt bewerben$/];
+  const hasForm = () => !!document.querySelector("input[type=file], input[type=email], input[type=tel], textarea");
   const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
   const label = (el) => norm(el.innerText || el.value || el.getAttribute("aria-label") || "");
   // Any other submit button of a form with a file upload is final too ("Apply", "Apply for this job", an unknown
   // language), except a clearly non-final step or upload button.
   const STEP = /^(next|continue|back|previous|save|review|weiter|zurück|speichern|volgende|vorige|opslaan|upload|attach|add|remove|browse|choose|select)\b/;
   const submitsUpload = (el) => (el.type === "submit" || el.type === "image") && !!el.form?.querySelector("input[type=file]") && !STEP.test(label(el));
-  const isFinal = (el) => FINAL.some((re) => re.test(label(el))) || submitsUpload(el);
+  const isFinal = (el) => FINAL.some((re) => re.test(label(el))) || (MAYBE.some((re) => re.test(label(el))) && hasForm()) || submitsUpload(el);
   // One human OK covers this page for a few minutes: sites such as Lever run a captcha after the click and then
   // press a second, hidden submit button; stopping that one made the submit silently do nothing.
   const OK_MS = 5 * 60 * 1000;

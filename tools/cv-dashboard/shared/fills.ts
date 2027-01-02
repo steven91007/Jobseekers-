@@ -44,9 +44,11 @@ export const BULK_SKIP: Record<Exclude<BulkKind, "program" | "ai"> | "stuck", st
   unsupported: "公司代號是中文,還不支援",
   stuck: "之前卡住或沒填成,要先處理",
 };
+/** The form was never opened: the browser could not be reached. */
+const NO_BROWSER = /browser (connection|not controllable)|(attach|connect)\w* to the (host )?(browser|chromium)/i;
 /** Never filled, or its tab is gone. One that got stuck would only get stuck again. */
-export const bulkState = (f?: Pick<Fill, "state" | "dismissed">): "ready" | "stuck" | "no" =>
-  !f ? "ready" : f.state === "lost" ? (f.dismissed ? "no" : "ready") : fillGroup(f.state) === "stuck" ? "stuck" : "no";
+export const bulkState = (f?: Pick<Fill, "state" | "dismissed"> & { why?: string }): "ready" | "stuck" | "no" =>
+  !f ? "ready" : f.state === "lost" || (f.state === "failed" && NO_BROWSER.test(f.why ?? "")) ? (f.dismissed ? "no" : "ready") : fillGroup(f.state) === "stuck" ? "stuck" : "no";
 
 export type FillGroup = "working" | "confirm" | "stuck" | "done";
 export const fillGroup = (s: FillState): FillGroup =>

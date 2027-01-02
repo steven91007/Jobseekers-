@@ -192,6 +192,8 @@ async function main() {
     if (ours) guardAccepted++;
     await cdp.send("Page.handleJavaScriptDialog", { accept: ours }).catch(() => undefined);
   });
+  const dialogs = []; // what really became of each dialog: another client on this browser may answer first
+  cdp.on((msg) => msg.method === "Page.javascriptDialogClosed" && dialogs.push(!!msg.params.result));
   const evaluate = async (expression) => {
     const r = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
@@ -253,6 +255,13 @@ async function main() {
   if (!rect) fail("filled_awaiting_confirm", "沒有送出:送出按鈕被別的東西擋住(例如 cookie 視窗)。請在即時瀏覽器關掉它,再按一次送出,不用重新填。");
   const before = await evaluate("location.href");
 
+  // The candidate has confirmed twice: answer the guard inside the page. Its dialog can be answered by any other client of
+  // this browser, and a fill that is just attaching answers "cancel".
+  cdp.on((msg) => { if (msg.method === "Runtime.bindingCalled" && msg.params.name === "__applyAsked") guardAccepted++; });
+  await cdp.send("Runtime.addBinding", { name: "__applyAsked" });
+  await evaluate(`(() => { const ask = window.confirm;
+    window.confirm = (m) => String(m).startsWith(${JSON.stringify(GUARD_PREFIX)}) ? (window.__applyAsked(""), true) : ask.call(window, m); })()`);
+
   // 4. the click (trusted mouse event → guard confirm() → accepted above → submit)
   clickedAt = Date.now();
   writeStatus({ submitStartedAt: now(), submitError: undefined });
@@ -262,8 +271,9 @@ async function main() {
 
   // 5. wait for a confirmation page / message
   let confirmed = null, rejected = null, after = before, invalid = null;
+  // nothing sent yet = a captcha is still working: wait longer
   const until = Date.now() + WAIT_MS;
-  while (Date.now() < until) {
+  while (Date.now() < until || (!net.size && after === before && Date.now() < until + WAIT_MS)) {
     await sleep(700);
     try {
       const s = await evaluate(`({ url: location.href, text: (document.body?.innerText || "").slice(0, 20000),
@@ -285,13 +295,13 @@ async function main() {
     }
   }
   await sleep(500);
-  // Surely not sent: our guard never asked, the page sent nothing, and it still shows the button.
-  const untouched = !confirmed && !rejected && !guardAccepted && !net.size && after === before &&
+  // Not sent: the page sent nothing at all, is the same page, and still shows the button.
+  const untouched = !confirmed && !rejected && !net.size && after === before &&
     (await evaluate("!!window.__applyGuard").catch(() => false)) && !!(await locate().catch(() => null));
   const conf = await shot("confirmation.png");
   cdp.close();
   try {
-    writeFileSync(path.join(outDir, "submit-network.json"), JSON.stringify({ at: now(), requests: [...net.values()], consoleErrors: consoleErrors.slice(-30) }, null, 2));
+    writeFileSync(path.join(outDir, "submit-network.json"), JSON.stringify({ at: now(), guardAccepted, dialogs, requests: [...net.values()], consoleErrors: consoleErrors.slice(-30) }, null, 2));
   } catch {
     /* diagnostics only */
   }

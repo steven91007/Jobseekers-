@@ -119,6 +119,7 @@ it("全部自動填: what it can fill, and why it leaves the others out", async 
   expect(["program", "ai"]).toContain(kinds.J4); // ai when a letter must be written first
   const s = (state: Fill["state"], dismissed = false) => bulkState({ state, dismissed });
   expect([bulkState(undefined), s("lost"), s("lost", true), s("blocked_login"), s("failed"), s("submit_uncertain"), s("queued"), s("filled_awaiting_confirm"), s("submitted")]).toEqual(["ready", "ready", "no", "stuck", "stuck", "stuck", "no", "no", "no"]);
+  expect(bulkState({ state: "failed", dismissed: false, why: "Browser connection failed: all 5 attempts timed out" })).toBe("ready");
   expect(["You've hit your limit · resets 3am", "Claude AI usage limit reached|1", "the form has a limit of 300 characters", null].map(quotaGone)).toEqual([true, true, false, false]);
 });
 
