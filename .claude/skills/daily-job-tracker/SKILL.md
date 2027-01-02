@@ -89,7 +89,8 @@ argument-hint: "[--hours 48] [--countries DE,NL,IE,UK,AU,AE] [--pipeline]"
   - `Softwareentwickler KI Machine Learning (m/w/d) Berlin`
   - `Python-Entwickler Backend (m/w/d) München englischsprachig`
   德文標題本身不代表要德語。照第 1 節「語言排除」讀 JD 原文:要求德語的放 `skipped`,說英文即可的放 `jobs`。`german_gate.py` 還會再審一次。
-- `daily_pipeline.py` 搜尋後另外查 freehire.me 公開 API(`freehire.py`,不花模型費用),國家是 DE/NL/IE/GB/AU 加阿布達比、杜拜,只取英文張貼,德文職稱也會查。每天最多 25 筆送評分,德國優先;澳洲、阿布達比、杜拜另外各有 5 個名額。這部分不必由你搜尋。
+- `daily_pipeline.py` 搜尋後另外查 freehire.me 公開 API(`freehire.py`,不花模型費用),國家是 DE/NL/IE/GB/AU 加阿布達比、杜拜,只取英文張貼,德文職稱也會查。每天最多 25 筆送評分,德國優先;英國 10、愛爾蘭 6、澳洲、阿布達比、杜拜各 5 個名額另計。這部分不必由你搜尋。
+- 大公司(西門子、SAP、Google、Barclays 等,使用者 2027-01-01 指定)由 `bigco.py` 逐家查,名單在該檔的 `COMPANIES`,同樣不必由你搜尋。
 - 來源可包含:LinkedIn、Glassdoor、StepStone(德國)、Welcome to the Jungle、Otta、Wellfound、WeAreDevelopers、Built In London / Dublin、Arbeitnow。
 - 用 **WebFetch** 打開職缺頁確認細節。
 
@@ -142,7 +143,7 @@ argument-hint: "[--hours 48] [--countries DE,NL,IE,UK,AU,AE] [--pipeline]"
 新職缺一律寫進同一份 Google Sheet 的「**每日職缺**」分頁(不再寫「求職追蹤表_AI 投遞」;那個分頁保留給舊資料)。
 
 1. 把新職缺存成 JSON 陣列到 scratchpad,每筆:`company`、`title`、`url`、`city`、`country`(德國/荷蘭/英國/愛爾蘭/澳洲/阿聯酋)、`mode`(Hybrid/Remote/On-site/未註明)、`jd`(WebFetch 讀到的職責 + 要求原文,≤ 3000 字)。
-2. 評分:`python3 -I .claude/skills/daily-job-tracker/scripts/score_jobs.py <rows.json> --out <scored.json>`(Codex 依真實經驗評 1–10 分並分類 AI agent / ML learning / automation;以 URL 快取)。
+2. 評分:`python3 -I .claude/skills/daily-job-tracker/scripts/score_jobs.py <rows.json> --out <scored.json>`(Claude Opus 依真實經驗評 1–10 分並分類 AI agent / ML learning / automation;以 URL 快取)。
 3. 寫入:帶 `excluded` 的列(需要德語)**不要寫入**,在摘要列出 JD 引文。其餘把每筆的 `type`、`score`、`reasons` 併回 rows,執行 `python3 -I .claude/skills/daily-job-tracker/scripts/push_to_sheet.py --live --pipeline-append <rows.json>`(`--live` = 正式 Sheet;沒加會拒絕)。Sheet 端以連結(與公司+職稱)對**所有分頁**去重、只新增列;`決定` 預設「未確認」、`處理狀態` 預設「待決定」,使用者在 Sheet 改的欄位不會被覆蓋。
 4. Google 登入失效或呼叫失敗時(`push_to_sheet.py` 會印出原因,例如「請執行 google_auth.py --auth」):不要中斷今日流程,在摘要中註明「Google Sheet 未同步」與錯誤訊息。
 5. 摘要中附上 Sheet 連結(`sheet.json` 的 `sheet_url`)。

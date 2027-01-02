@@ -4,7 +4,7 @@
 
 1. **搜尋**:headless `claude -p "/daily-job-tracker --hours 48 --pipeline"` 找新職缺。
 2. **德語閘門**:重抓每筆 JD 原文,由 `german_gate.py` 判斷是否需要德語(模型必須逐字引用,程式再驗證)。需要德語的不評分、不寫入 Sheet,只列在今日摘要的「因德語要求排除」。你貼的興趣職缺也一樣:標為「略過」,不產 CV。
-3. **評分**:Codex 依你的真實經驗評 1–10 分,並分類成 AI agent / ML learning / automation。
+3. **評分**:Claude Opus(額度用完時換 Codex)依你的真實經驗評 1–10 分,並分類成 AI agent / ML learning / automation。
 4. **寫入**:新職缺寫進 Sheet「每日職缺」,同時鏡像到 Notion「每日職缺」。
 5. **興趣職缺**:你貼在 Sheet「興趣職缺」的連結會補上 JD、評分與公司,並鏡像到 Notion「興趣職缺」。
 6. **CV 與 Cover letter**:「決定=是」的職缺、興趣職缺,以及最近 7 天評分 7 分以上、你還沒決定的每日職缺,會產生 CV 與 Cover letter,各自經過 Codex review。
@@ -26,12 +26,14 @@
 | `.claude/skills/daily-job-tracker/scripts/german_gate.py` | 德語閘門(評分前),快取 `data/pipeline/german.json` |
 | `.claude/skills/daily-job-tracker/scripts/jd_guard.py` | JD 完整性閘門:模型讀之前移除隱藏 HTML、隱形字元、對 AI 下指令的句子;也是 /apply 的 CLI |
 | `.claude/skills/daily-job-tracker/scripts/eligibility_gate.py` | 資格閘門:安全許可、國籍限制、英國與澳洲 sponsorship、阿聯酋的國籍/阿拉伯語/簽證,附 JD 原句 |
-| `.claude/skills/daily-job-tracker/scripts/careers.py` | 第一個職缺來源:公司官網招募頁的公開職缺資料(Greenhouse、Lever、Ashby、SmartRecruiters、Personio、Recruitee、Workable、Workday;每天最多 25 筆評分,德國優先,澳洲、阿布達比、杜拜另外各有 5 個名額)。`--discover` 從既有資料擴充公司名單;直接執行只列出結果、不寫入。`PIPELINE_CAREERS=0` 關閉 |
+| `.claude/skills/daily-job-tracker/scripts/careers.py` | 第一個職缺來源:公司官網招募頁的公開職缺資料(Greenhouse、Lever、Ashby、SmartRecruiters、Personio、Recruitee、Workable、Workday;每天最多 25 筆評分,德國優先;英國 10、愛爾蘭 6、澳洲、阿布達比、杜拜各 5 個名額另計)。`--discover` 從既有資料擴充公司名單;直接執行只列出結果、不寫入。`PIPELINE_CAREERS=0` 關閉 |
 | `data/pipeline/careers.json` | 追蹤的公司名單(不進 git);`"enabled": false` 停止追蹤某家 |
 | `.claude/skills/daily-job-tracker/scripts/indeed.py` | 第二個職缺來源:Indeed 官方連接器(claude.ai 的 Connectors 要保持連線)。每日流程**每週查一次**,看過去 8 天;被限流時隔天再試,7 天內最多試 3 天。五組 headless Claude 依序呼叫,程式直接讀連接器的原始回傳;直接執行只列出結果,`--write 1,3 --live` 評分並寫入。指令:「查 Indeed」(`/indeed-search`)。`PIPELINE_INDEED=0` 關閉 |
 | `data/pipeline/indeed_runs.json` | 每日流程哪幾天查過 Indeed、有沒有查到,用來決定今天要不要查 |
 | `data/pipeline/indeed_seen.json` | 已評分過的 Indeed 職缺(公司 + 職稱;Indeed 每次給的連結都不同),60 天後清掉 |
-| `.claude/skills/daily-job-tracker/scripts/freehire.py` | 補充職缺來源:freehire.me 公開 API(DE/NL/IE/GB/AU 與阿布達比、杜拜各自查、只取英文張貼、含德文職稱,每天最多 25 筆評分,德國優先,澳洲、阿布達比、杜拜另外各有 5 個名額;`PIPELINE_FREEHIRE=0` 關閉) |
+| `.claude/skills/daily-job-tracker/scripts/freehire.py` | 補充職缺來源:freehire.me 公開 API(DE/NL/IE/GB/AU 與阿布達比、杜拜各自查、只取英文張貼、含德文職稱,每天最多 25 筆評分,德國優先;英國 10、愛爾蘭 6、澳洲、阿布達比、杜拜各 5 個名額另計;`PIPELINE_FREEHIRE=0` 關閉) |
+| `.claude/skills/daily-job-tracker/scripts/bigco.py` | 大公司來源(西門子、SAP、Google、Barclays 等):名單寫在 `COMPANIES`,逐家向 freehire.me 查過去 21 天的英文職缺,西門子與 SAP 優先;每天德國 8、英國 8、愛爾蘭 6、荷蘭 3 筆送評分,每家最多 3 筆,其餘隔天再補。直接執行只列出結果。`PIPELINE_BIGCO=0` 關閉 |
+| `data/pipeline/big_seen.json` | 大公司來源已評分過的職缺(公司 + 職稱),120 天後清掉 |
 | `data/pipeline/jd/<hash>.json` | 每份 JD 存檔(清理後全文、datePosted、validThrough、狀態),`sweep` 步驟用它清掉截止日已過的列 |
 | `.claude/skills/daily-job-tracker/scripts/daily_pipeline.py` | 每日流程本體 |
 | `.claude/skills/daily-job-tracker/scripts/notion_sync.py` | Sheet → Notion 鏡像(每日職缺 / 興趣職缺) |
@@ -164,7 +166,7 @@ python3 -m unittest discover -s tools/pipeline/tests                            
 
 | 項目 | 約 |
 |---|---|
-| 評分(Codex,每批 5 筆) | $0.05 / 批 |
+| 評分(Opus,每批 5 筆) | $0.05 / 批 |
 | 每日搜尋(Claude WebSearch/WebFetch) | $1–3(未實測) |
 | 一份 CV + Cover letter(含兩次 Codex review、multi-writer) | $5–8 |
 | 內推搜尋(每個職缺) | $0.2–0.5 |
@@ -193,6 +195,7 @@ python3 -m unittest discover -s tools/pipeline/tests                            
 | `AI_JOB_TRACKER_SHEET_CONFIG` | `~/.config/ai-job-tracker/sheet.json` | Sheet 設定檔 |
 | `AI_JOB_TRACKER_CONF_DIR` | `~/.config/ai-job-tracker` | Google OAuth client / token / Drive 檔案對照 |
 | `CLAUDE_BIN` / `CODEX_BIN` | `claude` / `codex` | CLI(`~/.npm-global/bin` 與 `~/.local/bin` 會排在 PATH 最前面) |
+| `SCORE_ENGINE` | `opus` | 讀職缺和評分用誰:`opus` 或 `codex`,額度用完時自動換另一個 |
 | `SCORE_MODEL` | Codex 預設 | 評分用的模型(`codex -m`) |
 
 Headless Claude 的權限:

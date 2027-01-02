@@ -6,7 +6,7 @@ from openpyxl.utils import get_column_letter
 
 from .social import LINKS
 
-COLS = [("AI/CS 相關", 11), ("國家", 7), ("來源類別", 13), ("大學/機構", 30), ("職缺", 70), ("刊登日", 12), ("截止日", 12), ("德語", 20), ("類型", 20), ("相關關鍵字", 38), ("日期來源", 11), ("連結", 60)]
+COLS = [("評分", 7), ("AI/CS 相關", 11), ("國家", 7), ("來源類別", 13), ("大學/機構", 30), ("職缺", 70), ("刊登日", 12), ("截止日", 12), ("德語", 20), ("德語程度", 12), ("德語原文", 60), ("德語說明", 40), ("評分原因", 60), ("類型", 20), ("相關關鍵字", 38), ("日期來源", 11), ("連結", 60)]
 FILL = {"高": "C6E7CE", "中": "FFF0C2"}
 
 
@@ -14,15 +14,15 @@ def sheet(wb, name, posts):
     ws = wb.create_sheet(name)
     ws.append([c for c, _ in COLS])
     for p in posts:
-        ws.append([p["fit"], p["country"], p["group"], p["university"], p["title"], p["posted"] or "未標示", p["deadline"] or "未標示", p["german"], p["kind"],
+        ws.append([p["score"], p["fit"], p["country"], p["group"], p["university"], p["title"], p["posted"] or "未標示", p["deadline"] or "未標示", p["german"], safe(p["level"]), safe(p["quote"]), safe(p["why"]), safe(p["reasons"]), p["kind"],
                    ", ".join(p["words"][:7]), p["posted_src"], p["url"]])
         n = ws.max_row
-        for col in (5, 12):
+        for col in (6, len(COLS)):
             ws.cell(n, col).hyperlink = p["url"]
             ws.cell(n, col).font = Font(color="0563C1", underline="single")
-        ws.cell(n, 5).alignment = Alignment(wrap_text=True, vertical="top")
+        ws.cell(n, 6).alignment = Alignment(wrap_text=True, vertical="top")
         if p["fit"] in FILL:
-            ws.cell(n, 1).fill = PatternFill("solid", fgColor=FILL[p["fit"]])
+            ws.cell(n, 2).fill = PatternFill("solid", fgColor=FILL[p["fit"]])
     style(ws, [w for _, w in COLS])
 
 
@@ -61,7 +61,7 @@ def lead_sheets(wb, leads):
 def safe(s):
     """Text written by strangers: no control characters, never a formula."""
     s = ILLEGAL_CHARACTERS_RE.sub("", s)
-    return "'" + s if s[:1] in "=+-@" else s
+    return "'" + s if s[:1] in tuple("=+-@") else s
 
 
 def write(res, posts, today, days, out, leads=(), talk_status=None):
@@ -87,7 +87,7 @@ def write(res, posts, today, days, out, leads=(), talk_status=None):
     wb.save(x)
     md = [f"# 德國、荷蘭博士職缺 {today}", "", f"{len(res)} 個來源;開放中 {len(posts)} 筆;近 {days} 天刊登 {len(new)} 筆。", ""]
     for name, rows in ((f"近 {days} 天刊登,AI/資工相關", [p for p in new if p["fit"] != "低"]), (f"近 {days} 天刊登,其他領域", [p for p in new if p["fit"] == "低"])):
-        md += [f"## {name}({len(rows)})", ""] + [f"- {p['fit']} · {p['country']} {p['university']} · [{p['title'].replace('[', '(').replace(']', ')')}]({p['url']}) · 刊登 {p['posted'] or '首次出現'} · 截止 {p['deadline'] or '未標示'} · {p['german']}" for p in rows] + [""]
+        md += [f"## {name}({len(rows)})", ""] + [f"- {str(p['score']) + '/10 · ' if p['score'] else ''}{p['fit']} · {p['country']} {p['university']} · [{p['title'].replace('[', '(').replace(']', ')')}]({p['url']}) · 刊登 {p['posted'] or '首次出現'} · 截止 {p['deadline'] or '未標示'} · {p['german']}{'(' + p['level'] + ')' if p['level'] else ''}{':「' + p['quote'] + '」' if p['quote'] else ''}" for p in rows] + [""]
     md += [f"## 社群貼文線索,近 30 天,AI/資工相關({sum(p['fit'] != '低' for p in leads)})", "", "未核對的貼文,請點開原文確認。", ""]
     md += [f"- {p['fit']} · {p['country']} · {p['date']} · {p['platform']} {p['who']} · {p['text'][:200].replace('[', '(').replace(']', ')')} · [貼文]({p['url']})" + (f" · [連結]({p['links'][0]})" if p["links"] else "") for p in leads if p["fit"] != "低"]
     md += ["", "## 自己點開搜尋(需要登入或手動)", ""] + [f"- [{name}:{what}]({url})" for name, what, url in LINKS] + [""]

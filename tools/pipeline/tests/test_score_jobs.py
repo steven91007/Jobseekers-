@@ -62,6 +62,38 @@ class ScoreJobs(unittest.TestCase):
         self.assertEqual((r["german"]["verdict"], r["score"]), ("unclear", 4))
         self.assertIn("德語要求待確認", r["reasons"][-1])
 
+    def test_degrees_reach_the_scorer(self):
+        f = Path(self.tmp.name) / "profile.md"
+        f.write_text("- Seniority: x\n- Education: M.S., Example Subject. <!-- source -->\n", encoding="utf-8")
+        self.assertEqual(sj.degrees(f), ["- Education: M.S., Example Subject."])
+        self.assertEqual(sj.degrees(Path(self.tmp.name) / "none.md"), [])
+        self.profile.stop()
+        with mock.patch.object(sj, "libdb", return_value=""), mock.patch.object(sj, "degrees", return_value=["- Education: M.S."]):
+            self.assertIn("\n- Education: M.S.\n", sj.build_profile() + "\n")
+        self.profile.start()
+
+    def test_the_other_model_steps_in_only_when_the_quota_is_used_up(self):
+        def engine(name, err=None):
+            def run(prompt, timeout=0, schema=None):
+                asked.append(name)
+                if err:
+                    raise RuntimeError(err)
+                return {"jobs": []}
+            return run
+        full = "claude -p failed (1): You've hit your session limit · resets 3pm"
+        for env, opus, codex, want, who in (("opus", None, None, ["opus"], "opus"), ("codex", None, None, ["codex"], "codex"),
+                                            ("opus", full, None, ["opus", "codex"], "codex"),
+                                            ("codex", None, "You’ve hit your usage limit. Upgrade", ["codex", "opus"], "opus"),
+                                            ("opus", "no JSON", None, ["opus"], None), ("opus", full, "hit your usage limit", ["opus", "codex"], None)):
+            asked = []
+            with mock.patch.dict(os.environ, {"SCORE_ENGINE": env}), mock.patch.object(sj, "run_opus", engine("opus", opus)), \
+                    mock.patch.object(sj, "run_codex", engine("codex", codex)):
+                if who:
+                    self.assertEqual(sj.run_model("p")["by"], who)
+                else:
+                    self.assertRaises(RuntimeError, sj.run_model, "p")
+            self.assertEqual(asked, want)
+
     def test_taiwan_is_an_accepted_location(self):
         self.assertIn("DE/NL/IE/UK/AU/Abu Dhabi/Dubai/Taiwan", sj.RUBRIC)
         self.assertIn("A job located in Taiwan is in scope", sj.CANDIDATE_FACTS)

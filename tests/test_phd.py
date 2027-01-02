@@ -8,7 +8,7 @@ import pytest
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from phd import report, rules, search, social  # noqa: E402
+from phd import german, report, rules, score, search, social  # noqa: E402
 
 TODAY = dt.date(2026, 12, 27)
 
@@ -132,7 +132,7 @@ def test_social_post():
 
 
 def test_a_strangers_text_is_never_a_formula():
-    assert report.safe("=HYPERLINK(1)").startswith("'")
+    assert report.safe("=HYPERLINK(1)").startswith("'") and report.safe("") == ""
 
 
 def test_juelich_reads_both_lists_from_the_json():
@@ -167,3 +167,72 @@ def test_hamburg_reads_the_lists_in_the_script():
     web = type("W", (), {"get": lambda self, url: type("R", (), {"text": "changed"})()})()
     with pytest.raises(ValueError):  # a changed script is reported, not read as "no jobs"
         search.from_hamburg(web, {"urls": ["page", "script"]})
+
+
+AD_DE = "Wir suchen für die Arbeitsgruppe eine Person, die mit uns an der Entwicklung von Modellen für die Medizin arbeitet und die Daten auswertet. " * 4
+AD_EN = "We are looking for a person who works with us on models for medicine and who evaluates the data of our group. " * 4
+
+
+@pytest.mark.parametrize("ad,verdict,quote,label", [
+    (AD_DE + "Sie sprechen fließend Deutsch.", "required", "Sie sprechen fließend Deutsch.", german.YES),
+    (AD_EN, "required", "Fluent German is a must", german.CHECK),  # the quote is not in the ad
+    (AD_EN + "Good command of German or English.", "not_needed", "Good command of German or English.", german.NO),
+    (AD_EN + "Very good German skills are required.", "not_needed", "", german.CHECK),  # a demand the answer passed over
+    (AD_EN + "Very good degree (German grade 1.5), paid by the German Research Foundation.", "not_needed", "", german.NO),
+    (AD_EN + "German is a plus.", "preferred", "German is a plus.", german.PLUS),
+    (AD_DE, "not_stated", "", german.SILENT), (AD_DE, "not_needed", "", german.SILENT), (AD_EN, "not_needed", "", german.NO)])
+def test_german_answer_is_checked_against_the_ad(ad, verdict, quote, label):
+    assert german.settle(ad, {"verdict": verdict, "level": "", "quote": quote, "why": ""})["german"] == label
+
+
+@pytest.mark.parametrize("said,zh", [("mindestens C1", "C1"), ("mindestens C-Niveau", "C"), ("Sehr gute", "很好"), ("Fließende", "流利"), ("grundlegende", "基礎"), ("gutes Deutsch", "良好"), ("", "")])
+def test_level(said, zh):
+    assert german.level_of(said) == zh
+
+
+def test_german_is_read_once_and_only_where_it_matters(tmp_path):
+    post = lambda n, **k: {"country": "德國", "fit": "高", "url": f"https://u.de/{n}", "university": "U", "title": "PhD", "german": "德文公告,需確認", "body": AD_DE + "Arbeitssprache ist Englisch.", **k}
+    asked = []
+
+    def run(prompt, schema, timeout):
+        asked.append(prompt)
+        return {"jobs": [{"id": "0", "verdict": "not_needed", "level": "", "quote": "Arbeitssprache ist Englisch.", "why": "w"}]}
+    posts, f = [post(1), post(2, country="荷蘭"), post(3, fit="低")], tmp_path / "g.json"
+    assert german.check(posts, run, f) == (1, 0)
+    assert [p["german"] for p in posts] == [german.NO, "德文公告,需確認", "德文公告,需確認"]
+    again = [post(1, body=AD_DE + "Stand 03.01.2027. Arbeitssprache ist Englisch.")]  # another date on the page: same answer
+    assert german.check(again, run, f) == (0, 0) and again[0]["german"] == german.NO and len(asked) == 1
+    changed = [post(1, body=AD_DE + "Sie sprechen Deutsch auf Niveau C1.")]
+    assert german.check(changed, lambda *a, **k: 1 / 0, f, log=lambda m: None) == (0, 1) and changed[0]["german"] == "德文公告,需確認"
+
+
+def test_score_adds_up_and_is_capped():
+    got = {"topic": 4, "methods": 3, "entry": 2, "match": "m", "gap": ""}
+    assert score.total(got, german.NO) == (9, "主題 4/4、方法 3/4、報名條件 2/2 · m")
+    assert score.total(got, german.SILENT)[0] == 9 and score.total(got, german.YES)[0] == 3
+    assert score.total({**got, "entry": 0}, german.NO)[0] == 4
+    assert score.total({"topic": 0, "methods": 0, "entry": 0}, german.NO)[0] == 1
+
+
+def test_score_is_asked_once(tmp_path):
+    asked, f = [], tmp_path / "s.json"
+    post = lambda n, **k: {"fit": "高", "url": f"https://u.de/{n}", "university": "U", "title": "PhD", "german": german.NO, "body": AD_EN, **k}
+
+    def run(prompt, schema, timeout):
+        asked.append(prompt)
+        return {"jobs": [{"id": "0", "topic": 3, "methods": 2, "entry": 2, "match": "m", "gap": "g"}]}
+    posts = [post(1), post(2, fit="低"), post(3, body="")]
+    assert score.check(posts, run, f, about=lambda: "WHO") == (1, 0) and [p["score"] for p in posts] == [7, None, None] and "WHO" in asked[0]
+    again = [post(1, german=german.YES)]  # the same ad, now known to need German: no new question, but the cap
+    assert score.check(again, run, f, about=lambda: 1 / 0) == (0, 0) and again[0]["score"] == 3
+
+
+def test_a_used_up_quota_stops_the_questions():
+    asked, said = [], []
+
+    def run(prompt, schema, timeout):
+        asked.append(1)
+        raise RuntimeError("codex exec failed (1): You’ve hit your usage limit.")
+    todo = [{"n": i} for i in range(200)]
+    assert list(german.ask(todo, lambda c: "", {}, run, 60, said.append, "x")) == []
+    assert len(asked) <= german.WORKERS and len(said) <= german.WORKERS

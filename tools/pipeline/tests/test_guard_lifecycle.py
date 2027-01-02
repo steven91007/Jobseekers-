@@ -81,9 +81,22 @@ class Eligibility(unittest.TestCase):
         ("We are unable to offer visa sponsorship for this role.", "英國", "fail"),
         ("We are unable to offer visa sponsorship for this role.", "德國", "none"),
         ("Visa sponsorship is available for this role.", "英國", "pass"),
-        ("We build developer tools.", "英國", "unverified"),
+        ("We build developer tools.", "英國", "none"),
+        ("Relocation support is offered.", "英國", "none"),
+        ("Applicants must be able to work without company sponsorship.", "英國", "fail"),
+        ("Unfortunately we cannot sponsor visas.", "英國", "fail"),
+        ("We sponsor visas.", "英國", "pass"),
+        ("At the moment, this role isn’t open to visa sponsorship applications.", "英國", "fail"),
+        ("We're currently unable to support transfers or offer full sponsorship for Skilled Worker visas.", "英國", "fail"),
+        ("Will you need us to sponsor a visa for you to start work in the UK?", "英國", "none"),
+        ("Sponsorship is not guaranteed.", "英國", "none"),
+        ("Applicants must hold the unrestricted right to work in the UK and must not require visa sponsorship.", "英國", "fail"),
+        ("We regret not being able to provide sponsorship for this role.", "英國", "fail"),
+        ("The JD has no sponsorship sentence;", "英國", "none"),
+        ("Relocation support and visa sponsorship where applicable", "英國", "pass"),
+        ("We do not sponsor visas. Visa support is a topic we write about.", "英國", "fail"),
         ("We are an equal opportunity employer and do not discriminate based on citizenship.", "德國", "none"),
-        ("You must have the right to work in the UK.", "英國", "fail"),
+        ("You must have the right to work in the UK.", "英國", "unverified"),
         ("You must have a valid work permit for Germany.", "德國", "none"),
         ("You'll have the chance to work with US citizens' data.", "德國", "none"),
         ("Applicants must be EU citizens.", "荷蘭", "fail"),
@@ -154,6 +167,15 @@ class Scoring(unittest.TestCase):
         self.assertTrue(any(x.startswith("⛔ 資格不符") for x in uk["reasons"]))
         self.assertEqual(de["eligibility"]["verdict"], "none")
         self.assertGreater(de["score"], 3)
+
+    def test_visa_offered_earns_a_point_and_silence_costs_nothing(self):
+        row = lambda n, country, more="": {"title": "AI Engineer", "url": f"https://jobs.example.com/v{n}", "jd": JD + more, "country": country}
+        offer = "\nVisa sponsorship is available for this role."
+        plain, offered, de = self.run_([row(1, "英國"), row(2, "英國", offer), row(3, "德國", offer)])
+        self.assertEqual((offered["score"], offered["fit_score"]), (plain["score"] + 1, plain["score"]))
+        self.assertEqual(de["score"], plain["score"])
+        self.assertFalse(any("簽證" in x for x in plain["reasons"]))
+        self.assertNotEqual(plain["action"], "research_first")
 
     def test_an_old_posting_is_flagged_not_vetoed(self):
         page = sj.jd_text(JD, posted="2026-01-02", deadline="2099-01-01")
@@ -507,7 +529,7 @@ class SearchStep(unittest.TestCase):
                 return {"added": [{"url": r["url"]} for r in kw["rows"]]}
         ctx = SimpleNamespace(day="2026-11-09", force=False, dry_run=True, live_fetch=True, fixture_jobs=str(fixture),
                               log=lambda m: None, ledger=FakeLedger(), sheet=Sheet(), failures=[], cost=0.0)
-        with mock.patch.dict(os.environ, {"PIPELINE_CAREERS": "0", "PIPELINE_INDEED": "0"}), \
+        with mock.patch.dict(os.environ, {"PIPELINE_CAREERS": "0", "PIPELINE_INDEED": "0", "PIPELINE_BIGCO": "0"}), \
                 mock.patch.object(dp, "DATA", Path(tmp.name)), mock.patch.object(dp, "step_notion"), \
                 mock.patch.object(dp, "all_ledgers", return_value=[]), mock.patch.object(dp.freehire, "search", return_value=fh), \
                 mock.patch.object(dp.german_gate, "excluded_keys", return_value=set()):
